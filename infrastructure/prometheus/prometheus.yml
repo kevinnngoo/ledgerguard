@@ -1,0 +1,14 @@
+# Scrapes the LedgerGuard backend. /actuator/prometheus requires the ADMIN role; the password is
+# mounted as a Docker secret (from LEDGERGUARD_DEMO_PASSWORD), never written into this file.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: ledgerguard
+    metrics_path: /actuator/prometheus
+    basic_auth:
+      username: admin
+      password_file: /run/secrets/ledgerguard_demo_password
+    static_configs:
+      - targets: ['backend:8080']

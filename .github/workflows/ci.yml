@@ -73,7 +73,7 @@ jobs:
       - run: ./scripts/verify-db-concurrency.sh
 
   e2e:
-    name: End-to-end (docker compose + smoke test + Playwright)
+    name: End-to-end (docker compose + smoke test + Playwright + observability)
     runs-on: ubuntu-latest
     env:
       POSTGRES_PASSWORD: ci-only-password
@@ -81,10 +81,12 @@ jobs:
       LEDGERGUARD_SIMULATION_ENABLED: 'true'
     steps:
       - uses: actions/checkout@v5
-      - name: Build and start the full stack
-        run: docker compose up -d --build --wait --wait-timeout 420
+      - name: Build and start the full stack (with Prometheus + Grafana)
+        run: docker compose --profile observability up -d --build --wait --wait-timeout 420
       - name: API smoke test through nginx
         run: ./scripts/smoke-test.sh http://localhost:3000
+      - name: Verify Prometheus scraping and the Grafana dashboard
+        run: ./scripts/verify-observability.sh
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
@@ -107,7 +109,7 @@ jobs:
           done
       - name: Collect container logs
         if: always()
-        run: docker compose logs --no-color > compose.log 2>&1 || true
+        run: docker compose --profile observability logs --no-color > compose.log 2>&1 || true
       - name: Upload screenshots, report and logs
         if: always()
         uses: actions/upload-artifact@v5
@@ -121,7 +123,7 @@ jobs:
           if-no-files-found: warn
       - name: Stop the stack
         if: always()
-        run: docker compose down -v
+        run: docker compose --profile observability down -v
 
   load:
     name: Load test (k6, manual runs only)
