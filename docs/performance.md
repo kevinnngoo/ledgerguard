@@ -105,9 +105,10 @@ GitHub-hosted `ubuntu-latest` runner with 4 vCPU (AMD EPYC) and 16 GB RAM. k6, n
 | Duplicates: executed / replayed | 24 / 976 (*test-script bug, see below*) | **20 / 980** |
 | Technical errors | 0 | 0 |
 | Final hot-account balance | $0.00 | $0.00 |
+| **Repeat of "after"** ([run 46755885256](https://github.com/kevinnngoo/ledgerguard/actions/runs/46755885256), EPYC 9V74) | | transfers 6,001 posted, p50/p95/p99 4.3 / 86.3 / 161.5 ms; reads 1.8 / 4.0 / 36.6 ms; hot account 9,240 requests in 30 s (~308/s), exactly 1,000 posted; duplicates 20 / 980; 0 dropped; 0 technical errors |
 | Ledger integrity after run | healthy | healthy (14,144 entries, debits = credits) |
 
-The two runs landed on different CPU models (GitHub assigns runners). That cannot explain a ~2,000× change in median latency, but it means the "after" numbers should not be compared precisely with other hardware.
+Hot-account throughput varied between the two "after" runs (~455/s and ~308/s), so treat it as a range on a shared runner. The two runs being compared landed on different CPU models (GitHub assigns runners). That cannot explain a ~2,000× change in median latency, but it means the "after" numbers should not be compared precisely with other hardware.
 
 ## Case study: the BCrypt ceiling
 

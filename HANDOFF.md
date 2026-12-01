@@ -36,7 +36,8 @@ Last updated Dec 1, 2026 at the end of the second claude.ai working session. **C
    - Then try N sharded clearing accounts (pick by hash of account id) and measure again.
    - Keep the integrity checks green.
 3. **Token auth (OIDC/JWT)** to replace HTTP Basic plus the credential cache.
-4. Smaller items in BACKLOG.md: idempotency-record retention, persistent consumer de-dup table, keyset pagination, incremental integrity check, dashboard counters, alerting rules.
+4. Run `gh workflow run ci.yml` once and pull `10-grafana.png` from the e2e log into `docs/screenshots/`, then add it to the README. The capture was switched from full-page, which came out blank, to the visible viewport, which has not been checked yet. Locally you can open `e2e/screenshots/` after `npx playwright test`.
+5. Smaller items in BACKLOG.md: idempotency-record retention, persistent consumer de-dup table, keyset pagination, incremental integrity check, dashboard counters, alerting rules.
 
 Rules that still apply:
 - No fabricated results; every number in the docs comes from a run.
@@ -46,7 +47,7 @@ Rules that still apply:
 
 ## Resume bullets (all verified as of this handoff)
 - Built a double-entry ledger and transaction-processing service in Java 21/Spring Boot and PostgreSQL where each transfer commits as one database transaction. Balanced entries, append-only history and no-overdraft rules are enforced by database constraints and triggers.
-- Prevented double spending with ordered row-level locking. Measured on PostgreSQL 16: unlocked logic approved 25 of 25 concurrent $100 withdrawals from a $1,000 account; locked logic approved exactly 10. Under k6 load, an account hit by 50 concurrent clients processed ~455 requests/s and never overdrew.
+- Prevented double spending with ordered row-level locking. Measured on PostgreSQL 16: unlocked logic approved 25 of 25 concurrent $100 withdrawals from a $1,000 account; locked logic approved exactly 10. Under k6 load, an account hit by 50 concurrent clients processed roughly 300–450 requests/s and never overdrew.
 - Made retries safe with idempotency keys stored in the same transaction as the money movement. 100 concurrent duplicate requests produce exactly one transfer, verified in integration and load tests.
 - Built a deterministic reconciliation engine that compares uploaded statement CSVs with the ledger from a consistent database snapshot. It detected all five planted discrepancy types without modifying financial records, and routes them through an audited exception workflow.
 - Used EXPLAIN ANALYZE on 1M generated transactions and k6 load tests to find and fix two bottlenecks: a partial index cut the in-lock risk query from 1.6 ms to 0.09 ms, and caching password checks cut median transfer latency under load from 7.6 s to 3.5 ms.

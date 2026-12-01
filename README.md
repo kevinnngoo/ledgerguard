@@ -165,7 +165,7 @@ All from [docs/case-studies.md](docs/case-studies.md) and [docs/performance.md](
 | 100 concurrent requests with one idempotency key | 1 executed, 99 replayed |
 | 24h outgoing-limit risk query (inside the lock), 1M transactions | 1.608 ms → **0.086 ms** with a partial index (V3) |
 | k6 on a 4-vCPU CI runner: 100 transfers/s + 100 reads/s | transfer p50 **3.5 ms**, p99 182.8 ms; 0 technical errors (was p50 7.6 s before caching BCrypt checks) |
-| k6: 50 VUs hammering one $1,000 account with $1 withdrawals | ~455 req/s on one locked row, exactly 1,000 posted, final balance $0.00 |
+| k6: 50 VUs hammering one $1,000 account with $1 withdrawals | ~300–455 req/s on one locked row (two runs), exactly 1,000 posted, final balance $0.00 |
 
 ## Known limitations
 

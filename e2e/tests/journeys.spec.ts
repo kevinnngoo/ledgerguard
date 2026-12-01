@@ -178,6 +178,7 @@ test('grafana: operations dashboard renders with live metrics', async ({ browser
   await expect(page.getByText('Transactions by outcome')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText('Transaction latency (p50 / p95 / p99)')).toBeVisible()
   await page.waitForTimeout(4000) // let panels finish querying Prometheus
-  await page.screenshot({ path: `${SHOTS}/10-grafana.png`, fullPage: true })
+  // Viewport capture: Grafana virtualizes its panel grid, and a fullPage capture rendered blank.
+  await page.screenshot({ path: `${SHOTS}/10-grafana.png` })
   await context.close()
 })
