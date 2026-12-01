@@ -50,8 +50,12 @@ export const options = {
   },
 }
 
+let counter = 0
 function key(prefix) {
-  return `${prefix}-${__VU}-${__ITER}-${Date.now()}-${Math.floor(Math.random() * 1e9)}`
+  // __VU/__ITER are not defined in setup() on k6 2.x, so use a per-VU counter plus randomness.
+  counter++
+  const vu = typeof __VU === 'undefined' ? 0 : __VU
+  return `${prefix}-${vu}-${counter}-${Date.now()}-${Math.floor(Math.random() * 1e9)}`
 }
 
 function classify(res) {
@@ -109,7 +113,7 @@ export function transfers(data) {
 
 export function reads(data) {
   const id = data.accounts[Math.floor(Math.random() * data.accounts.length)]
-  const path = __ITER % 2 === 0 ? `/api/v1/accounts/${id}/entries?size=20` : `/api/v1/transactions?accountId=${id}&size=20`
+  const path = Math.random() < 0.5 ? `/api/v1/accounts/${id}/entries?size=20` : `/api/v1/transactions?accountId=${id}&size=20`
   const res = http.get(`${BASE}${path}`, { headers: VIEWER })
   if (res.status !== 200) technicalErrors.add(1)
   check(res, { 'read 200': (r) => r.status === 200 })
