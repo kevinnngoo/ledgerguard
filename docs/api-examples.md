@@ -66,6 +66,22 @@ curl -s -u viewer:$PW $LG/api/v1/reports/overview
 curl -s -u auditor:$PW "$LG/api/v1/audit-events?resourceType=Transaction"
 ```
 
+## Reconciliation (upload: OPERATOR; read: VIEWER)
+
+```bash
+curl -s -u viewer:$PW $LG/api/v1/reconciliation/template      # header + example line
+cat > statement.csv <<'CSV'
+external_id,transaction_reference,type,amount,currency,value_date
+STMT-1,TX-10001,DEPOSIT,1000.00,USD,2026-12-01
+STMT-2,,WITHDRAWAL,250.00,USD,2026-12-01
+CSV
+curl -s -u operator:$PW -F file=@statement.csv "$LG/api/v1/reconciliation/runs?accountId=$ALICE"
+curl -s -u viewer:$PW $LG/api/v1/reconciliation/runs/$RUN_ID            # lines, matches, exceptions
+curl -s -u viewer:$PW "$LG/api/v1/reconciliation/exceptions?status=OPEN"
+curl -s -u operator:$PW -X PATCH -H 'Content-Type: application/json' \
+  -d '{"status":"RESOLVED","note":"Bank fee booked separately"}' $LG/api/v1/reconciliation/exceptions/$EXCEPTION_ID
+```
+
 ## Simulation Lab (OPERATOR, only when LEDGERGUARD_SIMULATION_ENABLED=true)
 
 ```bash
@@ -76,6 +92,7 @@ curl -s -u operator:$PW -H 'Content-Type: application/json' \
   -d '{"amount":"250.00","concurrentRequests":100}' $LG/api/v1/simulations/duplicate-submissions
 curl -s -u operator:$PW -H 'Content-Type: application/json' -d '{"amount":"300.00"}' $LG/api/v1/simulations/rollback
 curl -s -u operator:$PW -H 'Content-Type: application/json' -d '{"amount":"100.00"}' $LG/api/v1/simulations/event-recovery
+curl -s -u operator:$PW -X POST $LG/api/v1/simulations/reconciliation
 ```
 
 ## Error format (RFC 9457 Problem Details)

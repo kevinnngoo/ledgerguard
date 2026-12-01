@@ -13,12 +13,16 @@ LedgerGuard is a simulated, production-inspired double-entry ledger that stays c
 ## Layout
 ```
 backend/src/main/java/com/ledgerguard/
-  account/ ledger/ transaction/ idempotency/ audit/ outbox/ security/ simulation/ reporting/ common/
-backend/src/main/resources/db/migration/   Flyway (never edit an applied migration; add V3__...)
+  account/ ledger/ transaction/ idempotency/ audit/ outbox/ reconciliation/ security/ simulation/ reporting/ common/
+backend/src/main/resources/db/migration/   Flyway V1-V4 (never edit an applied migration; add V5__...)
 backend/src/test/java/com/ledgerguard/integration/   Testcontainers tests (extend IntegrationTestBase)
 frontend/src/  api.ts, auth.tsx, format.ts, useLoad.ts, components/, pages/
 scripts/verify-db-concurrency.sh   SQL-level proof, runs in CI
-docs/adr/  docs/case-studies.md  docs/api-examples.md
+scripts/smoke-test.sh              API smoke test against a running stack (CI e2e job)
+scripts/generate-synthetic-data.sql + query-plan-study.sh   1M-row dataset + EXPLAIN ANALYZE
+e2e/                               Playwright journeys (CI e2e job)
+load-tests/ledgerguard.js          k6 (CI load job, manual dispatch only)
+docs/adr/  docs/case-studies.md  docs/performance.md  docs/api-examples.md  docs/screenshots/
 ```
 
 ## Financial invariants (never weaken these)
@@ -46,10 +50,13 @@ cd backend && mvn spring-boot:run             # needs LEDGERGUARD_DB_PASSWORD, L
 cd frontend && npm run dev | lint | typecheck | test | build
 docker compose up --build                     # full stack on :3000 / :8080
 PGHOST=... PGUSER=... PGPASSWORD=... ./scripts/verify-db-concurrency.sh
+LEDGERGUARD_DEMO_PASSWORD=... ./scripts/smoke-test.sh http://localhost:3000
+cd e2e && npm ci && npx playwright install chromium && LEDGERGUARD_DEMO_PASSWORD=... npx playwright test
+gh workflow run ci.yml        # manual run: also k6 load test + screenshots printed as base64
 ```
 
 ## Current milestone
-Phases 1–3 implemented (foundation, core ledger, transaction integrity), plus the dashboard, Simulation Lab, audit trail, RBAC, outbox and integrity checks. Next: see ROADMAP.md (reconciliation engine → load tests → observability stack).
+Phases 1–5 done, plus most of 8 (performance study, k6, E2E). Next: Prometheus + Grafana, manual-approval queue, clearing-account hotspot. See ROADMAP.md and HANDOFF.md.
 
 ## Working agreements
 - Do not report planned work as done. Do not fabricate test or benchmark results.

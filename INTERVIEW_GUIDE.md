@@ -46,6 +46,18 @@ Use this to explain the project in your own words. Before any interview: run the
 
 **What would you do differently or next?** Reconciliation against external records, k6 load tests with real numbers, a query-plan study on a large synthetic dataset, a persistent consumer de-dup table, and real identity (OIDC) instead of demo users.
 
+**How does reconciliation work?** You upload a CSV statement. It's parsed strictly; one bad line rejects the whole file with line numbers. Then a single REPEATABLE READ transaction does the rest. Its first statement fixes the snapshot and the cutoff, and it loads the internal deposits and withdrawals in scope from that snapshot. A pure, deterministic matcher compares them:
+- duplicates first;
+- then reference matches, checking type, currency and amount;
+- then one-to-one attribute matches for lines without a reference;
+- leftovers are missing on one side.
+
+Each finding becomes an exception that people investigate and resolve with a written note. It never changes the ledger; corrections are normal transactions or reversals. A simulation plants five discrepancies and verifies all five are found.
+
+**Tell me about a performance improvement.** I generated 1 million transactions with a SQL script that preserves every ledger invariant, then measured the app's hot queries with EXPLAIN ANALYZE. The daily outgoing-limit check runs inside the balance-row lock on every transfer, so its latency adds to lock hold time. With the existing index it scanned all of the account's outgoing rows and rechecked conditions on the heap: 1.6 ms. A partial index on (source_account_id, posted_at), limited to posted outgoing rows, brought it to 0.086 ms. The cost is 37 MB of index and no write overhead measurable at that scale. I also documented what's still slow and why: the dashboard counts and the full integrity scan.
+
+**How do you know it works when deployed, not just in unit tests?** CI starts the real Docker Compose stack. A smoke script runs 34 API checks through nginx, and Playwright drives the real UI through account creation, transfers, reversals, every simulation and reconciliation. A manual CI run also does a k6 load test that fails on any technical error or broken invariant.
+
 ## Hard follow-ups to practise
 - Draw the lock waits for three concurrent transfers A→B, B→C, C→A. Can they deadlock with ordered locking?
 - Why does the funds check have to happen *after* acquiring the lock?
@@ -55,4 +67,4 @@ Use this to explain the project in your own words. Before any interview: run the
 - Why does the outbox publisher use `SKIP LOCKED`? What would happen with plain `FOR UPDATE` and two publishers?
 
 ## Honest limitations to volunteer
-USD only. Demo authentication. In-memory broker and consumer de-dup. No load-test or EXPLAIN ANALYZE numbers yet. Reconciliation not built yet. The clearing account is a throughput bottleneck. Built with AI assistance, and verified with tests I can run and explain.
+USD only. Demo authentication. In-memory broker and consumer de-dup. Load numbers come from a shared 4-vCPU CI runner, not production hardware. The clearing account is a throughput bottleneck. Reconciliation covers deposits and withdrawals only. Built with AI assistance, and verified with tests I can run and explain.

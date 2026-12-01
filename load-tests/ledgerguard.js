@@ -13,6 +13,7 @@
 import http from 'k6/http'
 import { check } from 'k6'
 import encoding from 'k6/encoding'
+import exec from 'k6/execution'
 import { Counter } from 'k6/metrics'
 
 const BASE = __ENV.BASE_URL || 'http://localhost:8080'
@@ -128,9 +129,11 @@ export function hotWithdrawals(data) {
 }
 
 export function duplicates(data) {
-  // Every VU uses the same key for iteration N, so each key is sent 50 times concurrently.
+  // Every VU uses the same key for its Nth iteration IN THIS SCENARIO, so each key is sent 50 times.
+  // (__ITER counts across scenarios when k6 reuses a VU, which produced extra keys in the first run.)
+  const n = exec.vu.iterationInScenario
   const res = post('/api/v1/transactions/transfers',
-    { sourceAccountId: data.dupSource, destinationAccountId: data.dupTarget, amount: '1.00' }, `dup-${data.runTag}-${__ITER}`)
+    { sourceAccountId: data.dupSource, destinationAccountId: data.dupTarget, amount: '1.00' }, `dup-${data.runTag}-${n}`)
   if (classify(res) === 'posted') {
     if (res.headers['Idempotent-Replayed'] === 'true') dupReplayed.add(1)
     else dupExecuted.add(1)

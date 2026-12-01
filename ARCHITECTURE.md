@@ -33,6 +33,7 @@ flowchart LR
 | `audit` | Append-only audit trail written in the same DB transaction as the action |
 | `outbox` | Transactional outbox, publisher with backoff, simulated broker and idempotent consumer |
 | `security` | HTTP Basic, five demo roles, server-side authorization |
+| `reconciliation` | CSV ingestion of external statements, deterministic matcher, exception workflow |
 | `simulation` | Simulation Lab scenarios and per-thread failure injection (disabled by default) |
 | `reporting` | Dashboard figures computed from live data |
 | `common` | Money rules, Problem Details errors, correlation IDs, transaction runner with retry |
@@ -106,7 +107,7 @@ erDiagram
     }
 ```
 
-Also: `audit_events` (append-only) and `outbox_events` (with a partial index on unpublished rows).
+Also: `audit_events` (append-only), `outbox_events` (with a partial index on unpublished rows), and the reconciliation tables `reconciliation_runs`, `external_transaction_records` and `reconciliation_exceptions` (V4).
 
 ## Invariants and where each is enforced
 
@@ -208,12 +209,37 @@ sequenceDiagram
 - Delivery is **at-least-once**: the publisher can crash after publishing but before marking the row. Consumers de-duplicate by `eventId`. The demo consumer de-duplicates in memory; a real one would persist processed IDs. End-to-end exactly-once is **not** claimed.
 - `SKIP LOCKED` lets several publisher instances share the table without double-claiming rows.
 
+## Reconciliation
+
+```mermaid
+flowchart LR
+    CSV[Statement CSV] --> PARSE[Strict parser<br/>whole file rejected on any bad line]
+    PARSE --> TX
+    subgraph TX[One REPEATABLE READ transaction]
+        direction TB
+        SNAP[SELECT now: fixes snapshot + cutoff] --> INT[Internal deposits/withdrawals<br/>in period and scope]
+        INT --> MATCH[Deterministic matcher]
+        MATCH --> WRITE[Run + external lines + exceptions<br/>+ audit + outbox]
+    end
+    WRITE --> WF[Exception workflow<br/>OPEN → INVESTIGATING → RESOLVED / DISMISSED]
+```
+
+**Matching rules**, implemented in `ReconciliationMatcher`, which is a pure function unit-tested without a database:
+1. A line whose `external_id` or `transaction_reference` already appeared earlier in the file → `DUPLICATE_EXTERNAL`.
+2. A line with a reference → the internal transaction with that reference. The first disagreement in type, currency or amount becomes `TYPE_MISMATCH`, `CURRENCY_MISMATCH` or `AMOUNT_MISMATCH` (difference = external − internal). An unknown reference → `MISSING_INTERNAL`.
+3. A line without a reference → the first still-unmatched internal record (by reference) with the same type, amount, currency and date, one-to-one. No match → `MISSING_INTERNAL`.
+4. Internal records nothing matched → `MISSING_EXTERNAL`.
+
+**Consistency.** The run's first statement fixes both the snapshot and the cutoff, so every internal record compared comes from one instant. A posting that commits during the run belongs to the next run and cannot show up as a false `MISSING_EXTERNAL`.
+
+**No automatic fixes.** Reconciliation writes only its own tables. Closing an exception requires a note. `RESOLVED` and `DISMISSED` are terminal, a state also enforced by a trigger. Exception rows are locked during an update, and every change is audited. Correcting the books is an ordinary authorized transaction or reversal.
+
 ## Security model
 
 | Role | Can |
 | --- | --- |
 | VIEWER | Read accounts, transactions, ledger, reports, integrity |
-| OPERATOR | + create accounts, post deposits/withdrawals/transfers, run simulations |
+| OPERATOR | + create accounts, post deposits/withdrawals/transfers, run reconciliations and work exceptions, run simulations |
 | APPROVER | + reverse transactions (never their own: separation of duties) |
 | AUDITOR | + read the audit trail |
 | ADMIN | All of the above + freeze/unfreeze/close accounts, rebuild projections, actuator metrics |

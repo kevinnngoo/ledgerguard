@@ -2,18 +2,19 @@
 
 Ordered by value. Items are scoped so each can be one Claude Code or hands-on session.
 
-## Reconciliation (Phase 5)
-- [ ] `V3` migration: `reconciliation_runs`, `external_transaction_records`, `reconciliation_exceptions`.
-- [ ] CSV upload endpoint (size and row limits, strict schema, synthetic data only) → staged external records.
-- [ ] Deterministic matcher on (reference, amount, currency, date) with a cutoff timestamp so concurrent postings are excluded consistently.
-- [ ] Exception types: MISSING_INTERNAL, MISSING_EXTERNAL, AMOUNT_MISMATCH, CURRENCY_MISMATCH, DUPLICATE_EXTERNAL.
-- [ ] Exception workflow: OPEN → INVESTIGATING → RESOLVED / DISMISSED (justification required), audited. Never auto-edit the ledger.
-- [ ] Reconciliation dashboard: side-by-side internal vs external records.
+## Reconciliation follow-ups
+- [x] Phase 5 core: V4 schema, CSV upload, deterministic matcher, exception workflow, dashboard, simulation (done Dec 1, 2026).
+- [ ] Assign exceptions to named operators and filter by assignee in the UI.
+- [ ] Partial matching tolerance rules (e.g. fee within a configured threshold) with an explicit audit of the rule used.
+- [ ] Scheduled reconciliation job using database job claiming (`FOR UPDATE SKIP LOCKED`) instead of upload-triggered runs.
+- [ ] Reconcile the clearing account against an external settlement file (transfers are internal and are not reconciled today).
 
 ## Performance (Phase 8)
-- [ ] Synthetic data generator (1k / 10k / 100k / 1M transactions) that preserves invariants.
-- [ ] EXPLAIN ANALYZE before/after for account history, date-range reports and the pending-outbox query; record actual numbers.
-- [ ] k6 scenarios: normal traffic, hot-account withdrawals, duplicate storms, read-heavy history, mixed. Report business rejections separately from technical errors.
+- [x] Synthetic data generator (`scripts/generate-synthetic-data.sql`) and EXPLAIN ANALYZE study (`docs/performance.md`).
+- [x] k6 scenarios (`load-tests/ledgerguard.js`), run in CI on manual dispatch.
+- [ ] Dashboard counters maintained in the posting transaction instead of full scans (172 ms at 1M rows).
+- [ ] Incremental integrity check (entries since the last verified id) and run it as a scheduled job.
+- [ ] Keyset pagination to drop `count(*)` on large tables.
 - [ ] Prometheus + Grafana services in compose with a provisioned dashboard (throughput, p95/p99, rejections, outbox backlog, Hikari usage).
 
 ## Hardening
@@ -23,6 +24,6 @@ Ordered by value. Items are scoped so each can be one Claude Code or hands-on se
 - [ ] Manual-approval queue for transactions above a threshold (risk rule result MANUAL_REVIEW, separate APPROVER decision).
 - [ ] Rate limiting on mutation endpoints; dependency vulnerability scanning in CI (OWASP or `npm audit`).
 - [ ] Code formatting check (Spotless / Prettier) in CI.
-- [ ] Playwright E2E for sign-in → transfer → inspect journal → run simulation.
+- [x] Playwright E2E journeys (`e2e/`), run in CI against the compose stack.
 - [ ] Multi-instance test: two backend containers behind one proxy running the concurrency suite.
 - [ ] Separate DB roles: application role without UPDATE/DELETE on `journal_entries` (defence in depth on top of triggers).

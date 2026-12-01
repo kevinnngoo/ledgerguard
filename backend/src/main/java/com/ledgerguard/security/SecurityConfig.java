@@ -12,6 +12,9 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
+import java.time.Duration;
+import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -89,6 +92,19 @@ public class SecurityConfig {
                 User.withUsername("approver").password(hash).roles("VIEWER", "APPROVER").build(),
                 User.withUsername("auditor").password(hash).roles("VIEWER", "AUDITOR").build(),
                 User.withUsername("admin").password(hash).roles("VIEWER", "OPERATOR", "APPROVER", "AUDITOR", "ADMIN").build());
+    }
+
+    /**
+     * BCrypt check via DaoAuthenticationProvider, wrapped in a short-lived cache of successful checks
+     * (see CachingAuthenticationProvider for the measured reason and the trade-offs).
+     */
+    @Bean
+    AuthenticationProvider authenticationProvider(UserDetailsService users, PasswordEncoder encoder) {
+        @SuppressWarnings("deprecation") // no-arg constructor + setters exist across all Spring Security 6.x releases
+        DaoAuthenticationProvider dao = new DaoAuthenticationProvider();
+        dao.setUserDetailsService(users);
+        dao.setPasswordEncoder(encoder);
+        return new CachingAuthenticationProvider(dao, Duration.ofMinutes(5), 1_000);
     }
 
     @Bean

@@ -127,3 +127,44 @@ Paths are relative to `backend/src/main/java/com/ledgerguard/` unless noted.
 - **Where:** `CorrelationIdFilter` (MDC + header, stored on transactions, audit and outbox events), Micrometer timers and counters in `TransactionService.execute` (`ledgerguard.transactions`, `ledgerguard.transaction.duration`), the outbox backlog gauge, ECS JSON logs in `application-docker.yml`.
 - **Interview questions:** Why avoid transaction IDs as metric tags (cardinality)? How would you trace one request from the API through to event publication?
 - **Exercise:** add a counter for idempotency replays per operation, then view it at `/actuator/metrics` as admin.
+
+## 15. Reconciliation (advanced)
+
+- **What:** comparing your records with someone else's (a bank or custodian statement) and explaining every difference.
+- **Why LedgerGuard needs it:** a ledger can be internally balanced and still disagree with the outside world: a fee deducted, a duplicate line, a payment that never arrived.
+- **Where:**
+  - `reconciliation/ReconciliationCsvParser` (strict, whole-file rejection);
+  - `reconciliation/ReconciliationMatcher` (pure, deterministic rules);
+  - `reconciliation/ReconciliationService` (one REPEATABLE READ transaction, exception workflow);
+  - `V4__reconciliation.sql` (terminal-state trigger, CHECK that closed findings have a note);
+  - `frontend/src/pages/Reconciliation.tsx`.
+- **How:** duplicates first, then reference matches (type → currency → amount), then one-to-one attribute matches for lines without a reference, then leftovers as MISSING_EXTERNAL.
+- **If done wrong:** fuzzy or AI matching gives answers you can't explain to an auditor. Reading internal records without a snapshot produces phantom discrepancies. Auto-"fixing" the ledger to make a report balance hides real problems.
+- **Tests:** `ReconciliationMatcherTest` (8 rules), `ReconciliationCsvParserTest`, `ReconciliationIntegrationTest` (planted discrepancies, workflow, RBAC, trigger), the e2e reconciliation journey.
+- **Interview questions:** Why must matching be deterministic? What is a reconciliation cutoff and why does it need a consistent snapshot? Why does closing an exception need a note?
+- **Exercise:** in TradeOps, reconcile a CSV of broker trade confirmations against your trades table (match on trade id; flag quantity and price breaks). Write the matcher as a pure function with unit tests first.
+
+## 16. Query optimization with EXPLAIN ANALYZE (intermediate → advanced)
+
+- **Where:** `scripts/generate-synthetic-data.sql` (1M transactions in ~90 s, invariants preserved), `scripts/query-plan-study.sh`, `docs/performance.md`, `V3__outgoing_limit_index.sql`, saved plans in `docs/perf/plans/`.
+- **Key result:** the 24-hour outgoing-limit query runs inside the balance-row lock on every withdrawal and transfer. A partial index matching its exact predicate took it from 1.608 ms to 0.086 ms on 1M rows. That shortens how long every concurrent request on the account waits.
+- **Read a plan:**
+  - Seq Scan reads the whole table.
+  - Index Scan walks the index and fetches rows.
+  - Index Only Scan never touches the table.
+  - Bitmap Heap Scan collects matching row addresses, then reads pages in order.
+  - Incremental Sort uses an index's existing order for a prefix of the sort key.
+- **Trade-offs:** every index costs disk (37 MB here) and write time. Partial indexes help when queries always filter on the same condition.
+- **Interview questions:** Why is `count(*)` slow on large tables in PostgreSQL? When does the planner choose a Seq Scan even when an index exists? What is a covering (index-only) scan?
+- **Exercise:** run the study yourself, then rewrite the "account transactions" query as a `UNION ALL` of two index-ordered scans with `LIMIT`, and measure the difference.
+
+## 17. End-to-end and load testing (intermediate)
+
+- **Where:** `scripts/smoke-test.sh` (34 API checks through nginx), `e2e/tests/journeys.spec.ts` (Playwright, real UI), `load-tests/ledgerguard.js` (k6), and the `e2e` and `load` jobs in `.github/workflows/ci.yml`.
+- **Ideas:**
+  - Test the deployed artifact, not just the code.
+  - Separate business rejections (expected 422s) from technical errors.
+  - Make a load test fail on broken invariants, not only on slow responses.
+  - Record the hardware alongside every number.
+- **Interview questions:** What does p99 latency tell you that the average hides? Why can a load test pass while the system is wrong?
+- **Exercise:** add a k6 scenario that runs reconciliation uploads while transfers are posting, and assert no false MISSING_EXTERNAL findings appear.
