@@ -102,7 +102,7 @@ jobs:
         run: |
           for f in e2e/screenshots/*.png; do
             echo "BEGIN_SCREENSHOT $(basename "$f")"
-            base64 -w 0 "$f"; echo
+            base64 -w 20000 "$f"
             echo "END_SCREENSHOT"
           done
       - name: Collect container logs
