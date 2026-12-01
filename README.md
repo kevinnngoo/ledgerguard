@@ -59,7 +59,7 @@ flowchart LR
 | Database | PostgreSQL 16: constraints, deferred triggers, row locks, partial indexes |
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS, Recharts, lucide-react |
 | Testing | JUnit 5, AssertJ, MockMvc, Testcontainers (real PostgreSQL), Vitest, Playwright, k6, SQL-level concurrency script |
-| Ops | Docker, Docker Compose, GitHub Actions, Micrometer/Prometheus endpoint, structured (ECS) logs |
+| Ops | Docker, Docker Compose, GitHub Actions, Micrometer, Prometheus, Grafana (provisioned dashboard), structured (ECS) logs |
 
 ## Quick start (Docker)
 
@@ -71,6 +71,8 @@ docker compose up --build
 - Dashboard: <http://localhost:3000>. Sign in as `operator`, `approver`, `viewer`, `auditor` or `admin`, using `LEDGERGUARD_DEMO_PASSWORD` from your `.env`.
 - API docs: <http://localhost:8080/swagger-ui.html>
 - Health: <http://localhost:8080/actuator/health>
+
+Optional monitoring: `docker compose --profile observability up --build` also starts Prometheus (<http://localhost:9090>) and Grafana (<http://localhost:3001>, user `admin`, password `GRAFANA_ADMIN_PASSWORD`), with a provisioned **LedgerGuard Operations** dashboard covering throughput, latency percentiles, business rejections vs technical errors, the DB pool, JVM, outbox and reconciliation.
 
 ## Local development
 
@@ -145,7 +147,8 @@ docker run --rm --network host -v "$PWD/load-tests:/scripts" -e LEDGERGUARD_DEMO
 | Check | Where | Status |
 | --- | --- | --- |
 | Java: unit + Testcontainers integration tests | CI `backend` job | **Passing** (116 tests, 0 failures, 0 skipped) |
-| Full stack: smoke test (34 checks) + Playwright (6 journeys) | CI `e2e` job (`docker compose up`) | **Passing** |
+| Full stack: smoke test (34 checks) + Playwright journeys | CI `e2e` job (`docker compose up`) | **Passing** |
+| Prometheus scraping + Grafana dashboard (every panel query evaluates) | CI `e2e` job (`--profile observability`) | **Passing** |
 | k6 load test with invariant checks | CI `load` job (manual dispatch) | **Passing** ([run 46754088508](https://github.com/kevinnngoo/ledgerguard/actions/runs/46754088508)) |
 | SQL-level locking and idempotency proof | CI `database` job | **Passing** |
 | Frontend lint, typecheck, unit tests, build | CI `frontend` job | **Passing** |
@@ -167,7 +170,7 @@ All from [docs/case-studies.md](docs/case-studies.md) and [docs/performance.md](
 ## Known limitations
 
 - Single currency (USD). No FX, no multi-currency journals.
-- No manual-approval queue or Prometheus/Grafana dashboards yet (see [ROADMAP.md](ROADMAP.md)).
+- No manual-approval queue yet (see [ROADMAP.md](ROADMAP.md)).
 - Reconciliation covers deposits and withdrawals (external money movement); internal transfers are not reconciled.
 - Load numbers come from a shared 4-vCPU CI runner, not production hardware.
 - Successful credential checks are cached for 5 minutes, so a password change takes effect only after that delay.

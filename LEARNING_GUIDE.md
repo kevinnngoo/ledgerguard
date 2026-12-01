@@ -126,7 +126,8 @@ Paths are relative to `backend/src/main/java/com/ledgerguard/` unless noted.
 ## 14. Observability (intermediate)
 
 - **Where:** `CorrelationIdFilter` (MDC + header, stored on transactions, audit and outbox events), Micrometer timers and counters in `TransactionService.execute` (`ledgerguard.transactions`, `ledgerguard.transaction.duration`), the outbox backlog gauge, ECS JSON logs in `application-docker.yml`.
-- **Interview questions:** Why avoid transaction IDs as metric tags (cardinality)? How would you trace one request from the API through to event publication?
+- **Dashboards:** `infrastructure/` holds the Prometheus config (scrape credentials come from a Docker secret) and a provisioned Grafana dashboard. `scripts/verify-observability.sh` proves in CI that every panel query evaluates.
+- **Interview questions:** Why avoid transaction IDs as metric tags (cardinality)? How would you trace one request from the API through to event publication? Why show business rejections separately from technical errors?
 - **Exercise:** add a counter for idempotency replays per operation, then view it at `/actuator/metrics` as admin.
 
 ## 15. Reconciliation (advanced)

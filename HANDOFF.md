@@ -1,54 +1,55 @@
 # Handoff: from claude.ai to Claude Code
 
-Written Nov 30, 2026 at the end of the claude.ai session that built LedgerGuard. **Claude Code: read CLAUDE.md first**, then this file.
+Last updated Dec 1, 2026 at the end of the second claude.ai working session. **Claude Code: read CLAUDE.md first** (stack, invariants, commands, gotchas), then this file.
 
 ## Where things stand
+- Repo: https://github.com/kevinnngoo/ledgerguard (`main`).
+- CI is green on every job. Jobs that run on every push:
+  - **backend**: 116 tests, 0 failures, 0 skipped: unit tests plus Testcontainers integration tests against PostgreSQL 16;
+  - **frontend**: lint, typecheck, Vitest, build;
+  - **database**: SQL-level concurrency proof;
+  - **e2e**: real `docker compose --profile observability` stack. A 34-check API smoke test through nginx, Playwright journeys, then the Prometheus scrape and Grafana dashboard verification.
+- **load** (k6) runs only on manual dispatch: `gh workflow run ci.yml`. It fails on any technical error or invariant violation. The last result: 100 transfers/s + 100 reads/s sustained on a 4-vCPU runner, transfer p50 3.5 ms, p99 182.8 ms, 0 errors.
 
-- Repo: https://github.com/kevinnngoo/ledgerguard (branch `main`, 3 commits).
-- CI: all 4 jobs pass (backend, frontend, database, docker). [Run 45954950981](https://github.com/kevinnngoo/ledgerguard/actions/runs/45954950981):
-  - backend: **92 tests, 0 failures, 0 skipped** (31 unit tests, 61 Testcontainers integration tests against real PostgreSQL 16);
-  - SQL-level concurrency proof (`scripts/verify-db-concurrency.sh`);
-  - frontend lint, typecheck, Vitest and build;
-  - both Docker images build.
-- One CI fix was needed: Testcontainers pinned to 1.21.4 in `backend/pom.xml`, because GitHub runners use Docker Engine 29, which rejects the 1.21.3 that Spring Boot ships.
+## Done (ROADMAP phases 1–5 and 8)
+- Double-entry ledger with DB-enforced invariants; deposits, withdrawals, transfers, reversals; ordered row locks; idempotency; risk rules; integrity check and projection rebuild; transactional outbox; RBAC; Problem Details; correlation IDs; metrics.
+- **Reconciliation** (V4):
+  - CSV upload with strict parsing;
+  - deterministic matcher (duplicates → reference match → attribute match → leftovers);
+  - one REPEATABLE READ snapshot per run;
+  - exception workflow with required notes and terminal states enforced by a trigger;
+  - UI page, plus Simulation Lab scenario 5.
+- **Performance**:
+  - 1M-transaction synthetic generator and EXPLAIN ANALYZE study (`docs/performance.md`);
+  - V3 partial index for the risk query run inside the lock: 1.608 → 0.086 ms;
+  - k6 load test, which found the BCrypt-per-request ceiling, fixed with `CachingAuthenticationProvider` (p50 7.6 s → 3.5 ms).
+- **Observability**: Prometheus + provisioned Grafana dashboard (`--profile observability`).
+- **Real screenshots** in `docs/screenshots/`, captured by Playwright in CI.
 
-### Implemented (phases 1–4 of ROADMAP.md)
-- Double-entry ledger with DB-enforced invariants: deferred balance trigger, append-only entries and audit log, negative-balance CHECK, unique reversal link, status-transition guard.
-- Deposits, withdrawals, transfers and reversals. Each is one DB transaction with ordered `SELECT … FOR UPDATE` row locks and a retry on transient failures.
-- Persistent idempotency keys claimed in the same transaction as the money movement.
-- Risk rules (per-transaction limit, 24h outgoing limit, frozen/closed accounts, insufficient funds), recorded as REJECTED transactions.
-- Integrity check in one REPEATABLE READ snapshot, plus projection rebuild.
-- Transactional outbox with a `SKIP LOCKED` publisher and backoff; in-memory simulated broker with consumer de-dup.
-- RBAC (viewer/operator/approver/auditor/admin, HTTP Basic), Problem Details errors, correlation IDs, Micrometer metrics, ECS logs.
-- Simulation Lab (concurrent withdrawals, duplicate submissions, mid-posting rollback, broker outage): API and React UI.
-- React/TypeScript dashboard: overview, accounts, transactions, ledger and integrity, simulation, audit.
-- Docs: README, ARCHITECTURE, 7 ADRs, case studies (measured), API examples, LEARNING_GUIDE, INTERVIEW_GUIDE, ROADMAP, BACKLOG.
+## Next, in priority order
+1. **Manual-approval queue (phase 6).**
+   - Add a risk outcome MANUAL_REVIEW above a configurable amount, and a new status `PENDING_APPROVAL`. This needs a V5 migration that extends the status CHECK and the status-transition trigger.
+   - An APPROVER who did not initiate approves or rejects; posting happens at approval time under the usual locks and funds check.
+   - Integration tests are required for: approve, reject, self-approval refused, a concurrent double-approval posting only once, and insufficient funds at approval time.
+2. **Clearing-account hotspot.**
+   - Every deposit and withdrawal locks `SYS-CLEARING-USD`. Measure it first with a k6 scenario of only deposits across many accounts.
+   - Then try N sharded clearing accounts (pick by hash of account id) and measure again.
+   - Keep the integrity checks green.
+3. **Token auth (OIDC/JWT)** to replace HTTP Basic plus the credential cache.
+4. Smaller items in BACKLOG.md: idempotency-record retention, persistent consumer de-dup table, keyset pagination, incremental integrity check, dashboard counters, alerting rules.
 
-### Measured results (real, keep using only these)
-- PostgreSQL 16.15, 2 vCPU dev container, 25 concurrent $100 withdrawals from $1,000:
-  - no lock → 25/25 approved ($2,500 paid out);
-  - `FOR UPDATE` → 10/25 approved.
-- 100 concurrent requests with one idempotency key → 1 executed, 99 replayed.
+Rules that still apply:
+- No fabricated results; every number in the docs comes from a run.
+- Every new invariant gets a Testcontainers test.
+- Update the docs and guides when behaviour changes.
+- Never edit applied migrations, never commit `.env`, never force-push.
 
-### Not done yet
-- `docker compose up --build` has **never been run end-to-end** (images build in CI, but the full stack was never started). Do this first.
-- The UI was only checked against mock data, not against the real backend.
-- Reconciliation engine (CSV upload, matching, exceptions), manual-approval queue, k6 load tests, EXPLAIN ANALYZE study and synthetic data generator, Prometheus/Grafana in compose, Playwright E2E, formatting check, Kafka. See BACKLOG.md.
-- GitHub Actions warns that actions/*@v4 run on deprecated Node 20. Bump them when convenient.
+## Resume bullets (all verified as of this handoff)
+- Built a double-entry ledger and transaction-processing service in Java 21/Spring Boot and PostgreSQL where each transfer commits as one database transaction. Balanced entries, append-only history and no-overdraft rules are enforced by database constraints and triggers.
+- Prevented double spending with ordered row-level locking. Measured on PostgreSQL 16: unlocked logic approved 25 of 25 concurrent $100 withdrawals from a $1,000 account; locked logic approved exactly 10. Under k6 load, an account hit by 50 concurrent clients processed ~455 requests/s and never overdrew.
+- Made retries safe with idempotency keys stored in the same transaction as the money movement. 100 concurrent duplicate requests produce exactly one transfer, verified in integration and load tests.
+- Built a deterministic reconciliation engine that compares uploaded statement CSVs with the ledger from a consistent database snapshot. It detected all five planted discrepancy types without modifying financial records, and routes them through an audited exception workflow.
+- Used EXPLAIN ANALYZE on 1M generated transactions and k6 load tests to find and fix two bottlenecks: a partial index cut the in-lock risk query from 1.6 ms to 0.09 ms, and caching password checks cut median transfer latency under load from 7.6 s to 3.5 ms.
+- Wrote 116 automated backend tests (JUnit, Testcontainers) plus Playwright end-to-end journeys, all run in GitHub Actions against the full Docker Compose stack with Prometheus and Grafana.
 
-## Suggested order for Claude Code
-1. `cp .env.example .env` (set passwords) → `docker compose up --build` → sign in at http://localhost:3000 as `operator` → run all 4 Simulation Lab scenarios → fix anything that breaks. Take real screenshots for the README.
-2. Phase 5 reconciliation (BACKLOG.md, top section). A new migration is `V3__…`; never edit V1/V2.
-3. Synthetic data generator + EXPLAIN ANALYZE before/after → update docs/case-studies.md with real numbers.
-4. k6 load tests → record hardware, settings and actual results.
-5. Prometheus + Grafana compose services.
-
-Rules that still apply: no fabricated results, every new invariant gets a Testcontainers test, update the docs when behaviour changes, never commit `.env`, never force-push.
-
-## Resume bullets (verified as of this handoff)
-- Built a double-entry ledger service in Java/Spring Boot and PostgreSQL where each transfer commits as one database transaction. Balanced entries and append-only history are enforced by database constraints and triggers, so a transfer can never be partly saved.
-- Prevented double spending by locking account balance rows in a consistent order, which also avoids deadlocks. Measured on PostgreSQL 16: unlocked logic approved 25 of 25 concurrent $100 withdrawals from a $1,000 account; locked logic approved exactly 10.
-- Made retries safe with idempotency keys saved in the same database transaction as the money movement. Integration tests confirm 100 concurrent duplicate requests produce exactly one transfer.
-- Wrote 92 automated tests (JUnit, Testcontainers against real PostgreSQL) covering concurrency, rollback, reversals and role-based access. They run in a GitHub Actions pipeline alongside the React dashboard build and Docker image builds.
-
-Do not add throughput or latency claims until k6 numbers exist.
+Pick 3–4 bullets for a one-page resume. The first three plus the performance bullet is a strong set for backend and fintech roles.

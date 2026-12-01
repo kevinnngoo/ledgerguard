@@ -8,7 +8,7 @@ LedgerGuard is a simulated, production-inspired double-entry ledger that stays c
 - Database: PostgreSQL 16.
 - Frontend: React 19 + TypeScript + Vite + Tailwind v4 (`frontend/`).
 - Tests: JUnit 5, AssertJ, MockMvc, Testcontainers (`postgres:16-alpine`), Vitest.
-- CI: `.github/workflows/ci.yml` (backend, frontend, database, docker jobs).
+- CI: `.github/workflows/ci.yml`: backend, frontend, database, e2e (compose + smoke + Playwright + observability) on every push; load (k6) on manual dispatch.
 
 ## Layout
 ```
@@ -37,6 +37,12 @@ docs/adr/  docs/case-studies.md  docs/performance.md  docs/api-examples.md  docs
 9. Idempotency claim commits atomically with the financial effect.
 10. Lock balance rows with `LedgerRepository.lockBalances` (ORDER BY account_id FOR UPDATE) before checking or writing.
 
+## Gotchas learned the hard way
+- GitHub runners use Docker Engine 29: Testcontainers must be ≥ 1.21.4 (pinned in pom.xml).
+- HTTP Basic re-runs BCrypt per request; `CachingAuthenticationProvider` exists for that reason (docs/performance.md).
+- k6 `__ITER` counts across scenarios; use `exec.vu.iterationInScenario` for per-scenario keys.
+- CI artifacts can't be downloaded from the claude.ai sandbox; manual runs print screenshots as base64 in the e2e log.
+
 ## Security rules
 - Authorization lives in `SecurityConfig` (server-side). Never rely on the frontend.
 - No secrets in the repo: passwords come from env (`.env` is git-ignored; `.env.example` has placeholders).
@@ -49,6 +55,8 @@ cd backend && mvn verify                      # all Java tests (needs Docker)
 cd backend && mvn spring-boot:run             # needs LEDGERGUARD_DB_PASSWORD, LEDGERGUARD_DEMO_PASSWORD
 cd frontend && npm run dev | lint | typecheck | test | build
 docker compose up --build                     # full stack on :3000 / :8080
+docker compose --profile observability up --build   # + Prometheus :9090, Grafana :3001
+./scripts/verify-observability.sh             # Prometheus target up, metrics present, dashboard valid
 PGHOST=... PGUSER=... PGPASSWORD=... ./scripts/verify-db-concurrency.sh
 LEDGERGUARD_DEMO_PASSWORD=... ./scripts/smoke-test.sh http://localhost:3000
 cd e2e && npm ci && npx playwright install chromium && LEDGERGUARD_DEMO_PASSWORD=... npx playwright test
@@ -56,7 +64,7 @@ gh workflow run ci.yml        # manual run: also k6 load test + screenshots prin
 ```
 
 ## Current milestone
-Phases 1–5 done, plus most of 8 (performance study, k6, E2E). Next: Prometheus + Grafana, manual-approval queue, clearing-account hotspot. See ROADMAP.md and HANDOFF.md.
+Phases 1–5 and 8 done. Next: manual-approval queue, clearing-account hotspot, token auth. See ROADMAP.md and HANDOFF.md.
 
 ## Working agreements
 - Do not report planned work as done. Do not fabricate test or benchmark results.

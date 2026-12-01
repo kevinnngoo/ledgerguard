@@ -15,9 +15,11 @@ Ordered by value. Items are scoped so each can be one Claude Code or hands-on se
 - [ ] Dashboard counters maintained in the posting transaction instead of full scans (172 ms at 1M rows).
 - [ ] Incremental integrity check (entries since the last verified id) and run it as a scheduled job.
 - [ ] Keyset pagination to drop `count(*)` on large tables.
-- [ ] Prometheus + Grafana services in compose with a provisioned dashboard (throughput, p95/p99, rejections, outbox backlog, Hikari usage).
+- [x] Prometheus + Grafana (`--profile observability`), verified in CI.
+- [ ] Alerting rules (technical error rate, outbox backlog growth, integrity check failures).
 
 ## Hardening
+- [ ] Replace HTTP Basic + credential cache with token auth (OIDC/JWT); remove per-request password checks.
 - [ ] Clearing-account hotspot: shard clearing accounts or batch-post clearing legs; measure the before/after with k6.
 - [ ] Idempotency record retention (e.g. purge completed records older than 30 days in batches).
 - [ ] Persistent consumer de-dup table (`processed_events`) and an example downstream projection.

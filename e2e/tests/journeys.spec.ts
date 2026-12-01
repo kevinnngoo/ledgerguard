@@ -166,11 +166,14 @@ test('auditor: reads the audit trail; viewer cannot see the Simulation Lab', asy
 test('grafana: operations dashboard renders with live metrics', async ({ browser }) => {
   const grafana = process.env.GRAFANA_URL
   test.skip(!grafana, 'GRAFANA_URL not set (observability profile not running)')
-  const context = await browser.newContext({
-    httpCredentials: { username: 'admin', password: process.env.GRAFANA_ADMIN_PASSWORD ?? PASSWORD },
-    viewport: { width: 1440, height: 1100 },
-  })
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1100 } })
   const page = await context.newPage()
+  // Grafana's UI uses its own login form (Basic auth only applies to its HTTP API).
+  await page.goto(`${grafana}/login`)
+  await page.locator('input[name="user"]').fill('admin')
+  await page.locator('input[name="password"]').fill(process.env.GRAFANA_ADMIN_PASSWORD ?? PASSWORD)
+  await page.getByRole('button', { name: /log in/i }).click()
+  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 30_000 })
   await page.goto(`${grafana}/d/ledgerguard-ops/ledgerguard-operations?orgId=1&from=now-15m&to=now&kiosk`)
   await expect(page.getByText('Transactions by outcome')).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText('Transaction latency (p50 / p95 / p99)')).toBeVisible()
