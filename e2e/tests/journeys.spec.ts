@@ -1,0 +1,141 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+
+// End-to-end user journeys against the real stack (React -> nginx -> Spring Boot -> PostgreSQL).
+// Screenshots land in e2e/screenshots and are what the README shows.
+
+const PASSWORD = process.env.LEDGERGUARD_DEMO_PASSWORD ?? ''
+const SHOTS = 'screenshots'
+const run = Date.now().toString().slice(-6)
+
+async function login(page: Page, user: string) {
+  expect(PASSWORD, 'LEDGERGUARD_DEMO_PASSWORD must be set').not.toBe('')
+  await page.goto('/')
+  await page.getByLabel('Demo user').selectOption(user)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { name: 'Operations overview' })).toBeVisible()
+}
+
+async function nav(page: Page, label: string, heading: string) {
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: label }).click()
+  await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()
+}
+
+async function selectByText(select: Locator, text: string) {
+  const value = await select.locator('option', { hasText: text }).first().getAttribute('value')
+  expect(value, `option containing "${text}"`).toBeTruthy()
+  await select.selectOption(value!)
+}
+
+function card(page: Page, title: RegExp): Locator {
+  return page.locator('section').filter({ has: page.getByRole('heading', { name: title }) })
+}
+
+test('rejects a wrong password', async ({ page }) => {
+  await page.goto('/')
+  await page.getByLabel('Password').fill('definitely-wrong-password')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('alert')).toContainText('credentials')
+  await page.screenshot({ path: `${SHOTS}/00-login.png` })
+})
+
+test('operator: create accounts, move money, inspect the journal', async ({ page }) => {
+  const alice = `E2E Alice ${run}`
+  const bob = `E2E Bob ${run}`
+  await login(page, 'operator')
+
+  await nav(page, 'Accounts', 'Accounts')
+  for (const name of [alice, bob]) {
+    await page.getByLabel('Account name').fill(name)
+    await page.getByRole('button', { name: 'Create account' }).click()
+    await expect(page.getByRole('link', { name: /LG-/ }).first()).toBeVisible()
+    await expect(page.getByText(name)).toBeVisible()
+  }
+
+  await nav(page, 'Transactions', 'Transactions')
+  const form = card(page, /Submit a simulated transaction/)
+
+  await form.getByLabel('Type').selectOption('deposit')
+  await selectByText(form.getByLabel('To account'), alice)
+  await form.getByLabel('Amount (USD)').fill('1000.00')
+  await form.getByRole('button', { name: 'Submit' }).click()
+  await expect(form.getByText('POSTED')).toBeVisible()
+
+  await form.getByLabel('Type').selectOption('transfer')
+  await selectByText(form.getByLabel('From account'), alice)
+  await selectByText(form.getByLabel('To account'), bob)
+  await form.getByLabel('Amount (USD)').fill('250.00')
+  await form.getByRole('button', { name: 'Submit' }).click()
+  await expect(form.getByText('$250.00')).toBeVisible()
+  await expect(form.getByText('POSTED')).toBeVisible()
+
+  await form.getByLabel('Type').selectOption('withdrawal')
+  await selectByText(form.getByLabel('From account'), bob)
+  await form.getByLabel('Amount (USD)').fill('900.00')
+  await form.getByRole('button', { name: 'Submit' }).click()
+  await expect(form.getByText('REJECTED')).toBeVisible()
+  await expect(form.getByText(/Available balance 250.00 is less than the requested 900.00/)).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/03-transactions.png`, fullPage: true })
+
+  // Open the transfer and check its journal balances.
+  await page.locator('tbody tr').filter({ hasText: 'TRANSFER' }).filter({ hasText: '$250.00' }).first()
+    .getByRole('link').click()
+  await expect(page.getByText('Balanced')).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/04-transaction-detail.png`, fullPage: true })
+
+  await nav(page, 'Ledger & integrity', 'Ledger & integrity')
+  await expect(page.getByLabel('fail')).toHaveCount(0)
+  await expect(page.getByLabel('pass')).toHaveCount(5)
+  await page.screenshot({ path: `${SHOTS}/05-ledger-integrity.png`, fullPage: true })
+
+  await nav(page, 'Accounts', 'Accounts')
+  await page.screenshot({ path: `${SHOTS}/02-accounts.png`, fullPage: true })
+})
+
+test('operator: every Simulation Lab scenario passes against the real database', async ({ page }) => {
+  await login(page, 'operator')
+  await nav(page, 'Simulation Lab', 'Simulation Lab')
+
+  const scenarios: [RegExp, RegExp][] = [
+    [/Concurrent withdrawals/, /1 posted, 1 rejected, 0 technical errors/],
+    [/Duplicate submissions/, /executed 1, replayed 49, errors 0/],
+    [/Failure mid-posting/, /follow-up transfer POSTED/],
+    [/Broker outage/, /Event eventually published after recovery/],
+  ]
+  for (const [title, outcome] of scenarios) {
+    const c = card(page, title)
+    await c.getByRole('button', { name: 'Run' }).click()
+    await expect(c.getByText(outcome)).toBeVisible({ timeout: 60_000 })
+    await expect(c.getByLabel('fail')).toHaveCount(0)
+  }
+  await page.screenshot({ path: `${SHOTS}/06-simulation-lab.png`, fullPage: true })
+
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Overview' }).click()
+  await expect(page.getByText('Healthy')).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/01-overview.png`, fullPage: true })
+})
+
+test('approver: reverses a transfer it did not initiate', async ({ page }) => {
+  await login(page, 'approver')
+  await nav(page, 'Transactions', 'Transactions')
+  await page.getByLabel('Type').selectOption('TRANSFER')
+  await page.getByLabel('Status').selectOption('POSTED')
+  await page.getByRole('link', { name: /^TX-/ }).first().click()
+  await page.getByLabel('Reversal reason').fill('E2E: customer dispute')
+  await page.getByRole('button', { name: 'Post reversal' }).click()
+  await expect(page.getByText('REVERSED')).toBeVisible()
+  await expect(page.getByText('Reversed by')).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/07-reversal.png`, fullPage: true })
+})
+
+test('auditor: reads the audit trail; viewer cannot see the Simulation Lab', async ({ page }) => {
+  await login(page, 'auditor')
+  await nav(page, 'Audit trail', 'Audit trail')
+  await expect(page.getByText('TRANSACTION_REVERSED').first()).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/08-audit-trail.png`, fullPage: true })
+
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await login(page, 'viewer')
+  await expect(page.getByRole('link', { name: 'Simulation Lab' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Audit trail' })).toHaveCount(0)
+})
