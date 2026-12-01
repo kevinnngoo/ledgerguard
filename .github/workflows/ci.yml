@@ -122,3 +122,33 @@ jobs:
       - name: Stop the stack
         if: always()
         run: docker compose down -v
+
+  load:
+    name: Load test (k6, manual runs only)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: ci-only-password
+      LEDGERGUARD_DEMO_PASSWORD: ci-only-demo-password
+    steps:
+      - uses: actions/checkout@v5
+      - name: Runner hardware
+        run: |
+          echo "CPU: $(nproc) x $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"
+          free -h | head -2
+          docker --version
+          docker run --rm grafana/k6:latest version
+      - name: Build and start the full stack
+        run: docker compose up -d --build --wait --wait-timeout 420
+      - name: Run k6
+        run: |
+          mkdir -p load-tests/results && chmod 777 load-tests/results
+          docker run --rm --network host -v "$PWD/load-tests:/scripts" \
+            -e BASE_URL=http://localhost:8080 -e LEDGERGUARD_DEMO_PASSWORD \
+            grafana/k6:latest run /scripts/ledgerguard.js
+      - name: Container resource usage after the run
+        if: always()
+        run: docker stats --no-stream
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
