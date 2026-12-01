@@ -10,6 +10,10 @@ spring:
       connection-timeout: 10000
   flyway:
     enabled: true
+  servlet:
+    multipart:
+      max-file-size: 2MB
+      max-request-size: 3MB
   mvc:
     problemdetails:
       enabled: true

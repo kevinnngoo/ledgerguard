@@ -63,6 +63,8 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/audit-events/**").hasAnyRole("AUDITOR", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/ledger/**").hasRole("ADMIN")
                         .requestMatchers("/api/v1/simulations/**").hasRole("OPERATOR")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/reconciliation/**").hasRole("OPERATOR")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v1/reconciliation/**").hasRole("OPERATOR")
                         .requestMatchers(HttpMethod.GET, "/api/v1/**").hasRole("VIEWER")
                         .anyRequest().denyAll());
         return http.build();

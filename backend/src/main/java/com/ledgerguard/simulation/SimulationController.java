@@ -25,9 +25,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class SimulationController {
 
     private final SimulationService simulations;
+    private final ReconciliationScenario reconciliation;
 
-    public SimulationController(SimulationService simulations) {
+    public SimulationController(SimulationService simulations, ReconciliationScenario reconciliation) {
         this.simulations = simulations;
+        this.reconciliation = reconciliation;
     }
 
     public record ConcurrentWithdrawalRequest(@NotNull BigDecimal startingBalance, @NotNull List<BigDecimal> withdrawalAmounts) {}
@@ -52,6 +54,12 @@ public class SimulationController {
     @Operation(summary = "Inject a failure mid-posting and verify nothing was committed")
     public RollbackResult rollback(@Valid @RequestBody AmountRequest r, Principal p) {
         return simulations.rollback(r.amount(), p.getName());
+    }
+
+    @PostMapping("/reconciliation")
+    @Operation(summary = "Reconcile a synthetic statement with planted discrepancies and report what was detected")
+    public ReconciliationScenario.Result reconciliation(Principal p) {
+        return reconciliation.run(p.getName());
     }
 
     @PostMapping("/event-recovery")

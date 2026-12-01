@@ -50,6 +50,17 @@ public class TransactionRunner {
         throw last;
     }
 
+    /**
+     * Work that must read one consistent snapshot AND write its own results (e.g. a reconciliation run:
+     * every internal record it compares comes from the same instant, so a posting committing mid-run
+     * cannot produce a misleading discrepancy). Not retried; callers write only their own new rows.
+     */
+    public <T> T inRepeatableRead(Supplier<T> work) {
+        TransactionTemplate template = new TransactionTemplate(readWrite.getTransactionManager());
+        template.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        return template.execute(status -> work.get());
+    }
+
     /** Read-only work that must see one consistent snapshot of the database (e.g. integrity checks). */
     public <T> T inSnapshot(Supplier<T> work) {
         return snapshot.execute(status -> work.get());
