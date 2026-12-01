@@ -69,3 +69,68 @@ It matches the query exactly, so the index range contains only the 18 qualifying
 - **Integrity check, 1.46 s at 1.9M entries.** It deliberately re-reads the whole ledger in one snapshot, so it should run as a scheduled job, not on a hot path. An incremental variant could check only entries since the last verified id.
 - **Account transactions, 8.4 ms.** `source OR destination` becomes a BitmapOr plus a sort of ~2,000 rows. A `UNION ALL` of two index-ordered scans with a `LIMIT` would avoid sorting everything.
 - **Pagination counts** (`count(*)` for `totalItems`) grow with the table. Keyset pagination would remove them.
+
+---
+
+# Load test (k6)
+
+`load-tests/ledgerguard.js` runs on a **manual** CI dispatch (`gh workflow run ci.yml`) against the full Docker Compose stack. Business rejections (422) are counted separately from technical errors. The run **fails** on any technical error, or on any invariant violation found in teardown:
+- negative balance, or projection ≠ ledger;
+- more than one execution per idempotency key;
+- an unhealthy integrity report.
+
+## Environment
+GitHub-hosted `ubuntu-latest` runner with 4 vCPU (AMD EPYC) and 16 GB RAM. k6, nginx, the Spring Boot app (Hikari pool 20) and PostgreSQL 16 all share that one machine. k6 2.4.0 calls the backend directly on :8080. These are shared CI-runner numbers, not production capacity.
+
+## Scenarios
+| Scenario | Load |
+| --- | --- |
+| transfers | 100 random transfers/s between 50 funded accounts, for 60 s |
+| reads | concurrently, 100 account-history / transaction-list reads per second |
+| hot_account | 50 VUs for 30 s withdrawing $1.00 from ONE account holding $1,000.00 |
+| duplicates | 50 VUs × 20 keys: every key sent 50 times concurrently |
+
+## Results: before and after caching credential checks
+
+| | Before ([run 46752907616](https://github.com/kevinnngoo/ledgerguard/actions/runs/46752907616)) | After ([run 46754088508](https://github.com/kevinnngoo/ledgerguard/actions/runs/46754088508)) |
+| --- | --- | --- |
+| Runner CPU | 4 × AMD EPYC 7763 | 4 × AMD EPYC 9V74 |
+| Transfers posted (6,000 offered) | 1,584 | **6,000** |
+| Transfer latency med / p95 / p99 | 7,572 / 12,532 / 14,726 ms | **3.5 / 33.7 / 182.8 ms** |
+| Read latency med / p95 / p99 | 7,186 / 11,868 / 13,794 ms | **1.3 / 3.3 / 43.5 ms** |
+| Iterations dropped (rate not sustained) | 9,568 | **1** |
+| Hot account: requests in 30 s | 1,143 | **13,639** (~455/s on one locked row) |
+| Hot account: posted / rejected (insufficient funds) | 1,000 / 143 | 1,000 / 12,639 |
+| Hot account latency med / p95 / p99 | 1,338 / 1,704 / 1,999 ms | **88.9 / 192.4 / 343.6 ms** |
+| Duplicates: executed / replayed | 24 / 976 (*test-script bug, see below*) | **20 / 980** |
+| Technical errors | 0 | 0 |
+| Final hot-account balance | $0.00 | $0.00 |
+| Ledger integrity after run | healthy | healthy (14,144 entries, debits = credits) |
+
+The two runs landed on different CPU models (GitHub assigns runners). That cannot explain a ~2,000× change in median latency, but it means the "after" numbers should not be compared precisely with other hardware.
+
+## Case study: the BCrypt ceiling
+
+**Symptom.** In the first run every scenario plateaued at a combined ~40–50 requests/s, with multi-second medians. That included **lock-free reads**, so database contention could not be the cause.
+
+**Root cause.** The API is stateless HTTP Basic, so every request carries the password. Spring Security verified it with BCrypt each time. BCrypt is deliberately expensive: tens of milliseconds of CPU per check. On 4 shared vCPUs that caps the whole API at roughly 50 requests/s, whatever the endpoint does.
+
+**Fix.** `security/CachingAuthenticationProvider` caches *successful* checks for 5 minutes, keyed by SHA-256(username, NUL, password).
+- The plaintext password is never stored.
+- Wrong passwords always go through BCrypt.
+- The cache is bounded.
+- Unit tests cover TTL, bounds, and wrong-password behaviour (`CachingAuthenticationProviderTest`).
+
+**Trade-offs.**
+- A password change takes effect only after the TTL.
+- A fast hash of the password is held in memory.
+- The production-grade answer is token-based auth (OIDC/JWT), which removes per-request password checks entirely.
+
+**Result.** The arrival rate was sustained (1 dropped iteration instead of 9,568), and median transfer latency fell from 7.6 s to 3.5 ms, with zero technical errors and every invariant intact.
+
+## Finding: a bug in the load test itself
+The first run reported 24 executions for 20 idempotency keys. LedgerGuard was not at fault:
+- The duplicate scenario built keys from k6's `__ITER`, which counts a VU's iterations across *all* scenarios. k6 reuses VUs between scenarios, so some VUs produced keys outside the intended 20.
+- Switching to `exec.vu.iterationInScenario` gave exactly 20 executions and 980 replays.
+
+The service-level evidence agrees: `IdempotencyIntegrationTest` (100 concurrent duplicates produce 1 execution) and `scripts/verify-db-concurrency.sh`.

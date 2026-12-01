@@ -98,9 +98,9 @@ function NewRun({ onDone }: { onDone: (runId: string) => void }) {
 
   return (
     <Card title="New reconciliation run">
-      <form onSubmit={submit} className="grid items-end gap-3 md:grid-cols-6">
+      <form onSubmit={submit} className="grid items-start gap-3 md:grid-cols-6">
         <div className="md:col-span-2">
-          <Field label="Statement CSV" hint="external_id,transaction_reference,type,amount,currency,value_date">
+          <Field label="Statement CSV" hint="Columns: external_id, transaction_reference, type, amount, currency, value_date">
             <input type="file" accept=".csv,text/csv" className={inputClass} onChange={(e) => setFile(e.target.files?.[0] ?? null)} required />
           </Field>
         </div>

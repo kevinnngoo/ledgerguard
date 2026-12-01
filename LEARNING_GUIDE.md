@@ -111,8 +111,9 @@ Paths are relative to `backend/src/main/java/com/ledgerguard/` unless noted.
 
 - **Where:** `security/SecurityConfig.java` (URL rules, demo users, JSON 401/403), `security/MeController.java`.
 - **Notes:** authorization is server-side; the UI hides buttons only for convenience. CSRF is disabled because the API is stateless with header credentials. Passwords are BCrypt-hashed and come from the environment.
-- **Tests:** `SecurityIntegrationTest`.
-- **Interview questions:** Authentication vs authorization? When is CSRF protection required? How would you move this to OAuth2/OIDC?
+- **Performance lesson:** stateless Basic auth re-ran BCrypt on every request and capped the API at ~50 req/s on 4 vCPUs. `CachingAuthenticationProvider` caches successful checks for 5 minutes, which took median transfer latency under load from 7.6 s to 3.5 ms (`docs/performance.md`).
+- **Tests:** `SecurityIntegrationTest`, `CachingAuthenticationProviderTest`.
+- **Interview questions:** Authentication vs authorization? Why is BCrypt slow on purpose, and what does that mean for per-request authentication? When is CSRF protection required? How would you move this to OAuth2/OIDC?
 - **Exercise:** add an `OPERATOR_LIMITED` role that can post transfers only up to $1,000, enforced in the service layer, with a test.
 
 ## 13. Transactional outbox and at-least-once delivery (advanced)

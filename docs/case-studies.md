@@ -78,9 +78,8 @@ The event-recovery Simulation Lab scenario shows the same timeline in the UI.
 
 ## 5. Optimizing database queries
 
-**Status: not yet measured.** The schema has indexes for the expected access paths:
-- `journal_entries (account_id, id DESC)` for account history;
-- `transactions (created_at DESC)` and `(source_account_id, created_at DESC)` for listings and daily limits;
-- a partial index on unpublished outbox rows.
+**Measured.** See [performance.md](performance.md). On 1,000,000 generated transactions, the outgoing-limit risk query runs inside the balance-row lock on every withdrawal and transfer. A partial index matching its exact predicate (`V3__outgoing_limit_index.sql`) took it from 1.608 ms to 0.086 ms. Account history went from 5.5 ms to 0.17 ms and the latest-transactions page from 127 ms to 0.13 ms with the V1 indexes. Remaining slow spots (dashboard counts 172 ms, full integrity scan 1.46 s) are documented with proposed fixes.
 
-A before/after `EXPLAIN ANALYZE` comparison on a generated dataset is planned (BACKLOG item "Synthetic data generator + EXPLAIN ANALYZE study"). No performance improvement is claimed until it is measured.
+## 6. Finding a throughput ceiling with load testing
+
+**Measured.** See [performance.md](performance.md#case-study-the-bcrypt-ceiling). k6 showed every endpoint, including lock-free reads, capped near 50 requests/s, because stateless HTTP Basic re-ran BCrypt on every request. Caching successful credential checks took median transfer latency from 7.6 s to 3.5 ms at 100 transfers/s plus 100 reads/s, with zero technical errors and all invariants verified after the run. The same run also exposed a bug in the load script itself (k6 `__ITER` semantics), which was fixed and re-verified.

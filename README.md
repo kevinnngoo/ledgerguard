@@ -11,7 +11,8 @@
 Moving $250 from one account to another is easy until:
 - two withdrawals of $800 and $600 hit a $1,000 account at the same moment;
 - a client times out and retries the same transfer 100 times;
-- the process crashes after debiting one account but before crediting the other.
+- the process crashes after debiting one account but before crediting the other;
+- the bank's statement disagrees with your books.
 
 LedgerGuard shows how a financial system prevents each of these failures, using database transactions, row-level locking, persistent idempotency, a double-entry ledger and a transactional outbox.
 
@@ -25,7 +26,21 @@ LedgerGuard shows how a financial system prevents each of these failures, using 
 - **Integrity verification.** One endpoint recomputes every balance from the ledger and checks every invariant inside one consistent snapshot. Projections can be rebuilt from the ledger.
 - **Transactional outbox.** Events commit with the ledger change and are published with retry and backoff (at-least-once, consumer de-duplication).
 - **RBAC.** Viewer, operator, approver, auditor and admin roles, enforced server-side. Errors are RFC 9457 Problem Details, and every request carries a correlation ID.
-- **Simulation Lab.** A UI that runs the race conditions live (concurrent withdrawals, duplicate submissions, mid-posting failure, broker outage) and shows what actually happened.
+- **Reconciliation.** Upload a synthetic bank or custodian statement (CSV). A deterministic matcher compares it with the ledger, read from one consistent snapshot, and flags each discrepancy: missing lines on either side, amount, currency or type mismatches, duplicates. People then work the exceptions through an audited workflow. Reconciliation never edits the books.
+- **Simulation Lab.** A UI that runs the failure scenarios live and shows what actually happened: concurrent withdrawals, duplicate submissions, mid-posting failure, broker outage, and reconciliation with planted discrepancies.
+- **Measured performance.** EXPLAIN ANALYZE study on 1 million generated transactions, and k6 load tests in CI that fail on any broken invariant. See [docs/performance.md](docs/performance.md).
+
+## Screenshots
+
+Captured by the Playwright end-to-end tests against the real stack in CI. The data was created by those tests.
+
+| Simulation Lab | Reconciliation |
+| --- | --- |
+| ![Simulation Lab](docs/screenshots/06-simulation-lab.png) | ![Reconciliation](docs/screenshots/09-reconciliation.png) |
+| **Overview** | **Transaction journal** |
+| ![Overview](docs/screenshots/01-overview.png) | ![Transaction detail](docs/screenshots/04-transaction-detail.png) |
+
+More in [docs/screenshots/](docs/screenshots/).
 
 ## Architecture
 
@@ -43,7 +58,7 @@ flowchart LR
 | Backend | Java 21, Spring Boot 3.5 (Web, Security, Validation, JDBC, Actuator), Flyway, springdoc-openapi |
 | Database | PostgreSQL 16: constraints, deferred triggers, row locks, partial indexes |
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS, Recharts, lucide-react |
-| Testing | JUnit 5, AssertJ, Spring MockMvc, Testcontainers (real PostgreSQL), Vitest, SQL-level concurrency script |
+| Testing | JUnit 5, AssertJ, MockMvc, Testcontainers (real PostgreSQL), Vitest, Playwright, k6, SQL-level concurrency script |
 | Ops | Docker, Docker Compose, GitHub Actions, Micrometer/Prometheus endpoint, structured (ECS) logs |
 
 ## Quick start (Docker)
@@ -88,6 +103,9 @@ See [docs/api-examples.md](docs/api-examples.md) for curl examples of every endp
 | POST | `/api/v1/ledger/projections/rebuild` | ADMIN |
 | GET | `/api/v1/reports/overview` | VIEWER |
 | GET | `/api/v1/audit-events` | AUDITOR, ADMIN |
+| POST | `/api/v1/reconciliation/runs` (multipart CSV) | OPERATOR |
+| GET | `/api/v1/reconciliation/runs`, `/runs/{id}`, `/exceptions` | VIEWER |
+| PATCH | `/api/v1/reconciliation/exceptions/{id}` (closing requires a note) | OPERATOR |
 | POST | `/api/v1/simulations/*` (only when enabled) | OPERATOR |
 
 **Response semantics.** `201` means posted. `422` means a business rejection, which is recorded with a reason. A retry with the same key returns the original response with `Idempotent-Replayed: true`. Reusing a key with a different payload returns `422 IDEMPOTENCY_KEY_REUSED`.
@@ -98,6 +116,11 @@ See [docs/api-examples.md](docs/api-examples.md) for curl examples of every endp
 cd backend && mvn verify                 # unit + integration tests (needs Docker for Testcontainers)
 cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 PGHOST=localhost PGUSER=postgres PGPASSWORD=... ./scripts/verify-db-concurrency.sh   # SQL-level proof (disposable DB)
+
+# Against a running stack (docker compose up)
+LEDGERGUARD_DEMO_PASSWORD=... ./scripts/smoke-test.sh http://localhost:3000         # 34 API checks through nginx
+cd e2e && npm ci && npx playwright install chromium && LEDGERGUARD_DEMO_PASSWORD=... npx playwright test
+docker run --rm --network host -v "$PWD/load-tests:/scripts" -e LEDGERGUARD_DEMO_PASSWORD=... grafana/k6 run /scripts/ledgerguard.js
 ```
 
 | Suite | What it proves |
@@ -110,33 +133,44 @@ PGHOST=localhost PGUSER=postgres PGPASSWORD=... ./scripts/verify-db-concurrency.
 | `SecurityIntegrationTest` | 401/403 per role, Problem Details, correlation IDs, validation errors |
 | `OutboxIntegrationTest` | Broker outage does not affect posting; events recover; duplicates ignored |
 | `IntegrityIntegrationTest` | Projection drift detected and rebuilt from the ledger |
-| `SimulationIntegrationTest` | All four Simulation Lab scenarios end-to-end over HTTP |
+| `SimulationIntegrationTest` | Simulation Lab scenarios end-to-end over HTTP |
+| `ReconciliationIntegrationTest` + matcher/parser unit tests | Every planted discrepancy found, ledger untouched, workflow rules, DB trigger, RBAC |
+| `CachingAuthenticationProviderTest` | Credential cache: TTL, bounds, wrong passwords always re-checked |
+| Playwright (`e2e/`) | 6 browser journeys on the real stack: sign-in, transfers, journal, integrity, every simulation, reconciliation, reversal, audit, role-based navigation |
+| `scripts/smoke-test.sh` | 34 API checks through nginx on the real stack |
+| k6 (`load-tests/`) | Mixed load, hot-account contention and duplicate storms; fails on any technical error or invariant violation |
 
 ### Verification status
 
 | Check | Where | Status |
 | --- | --- | --- |
-| Java compile, 31 unit tests, 61 Testcontainers integration tests (92 total) | CI `backend` job | **Passed**: 0 failures, 0 skipped ([run 45954950981](https://github.com/kevinnngoo/ledgerguard/actions/runs/45954950981)) |
-| SQL-level locking and idempotency proof | CI `database` job + local PostgreSQL 16 | **Passed** (results in [docs/case-studies.md](docs/case-studies.md)) |
-| Frontend lint, typecheck, unit tests, build | CI `frontend` job | **Passed** |
-| Docker images build | CI `docker` job | **Passed** |
-| Full stack via `docker compose up` (manual smoke test) | your machine | Not yet run |
+| Java: unit + Testcontainers integration tests | CI `backend` job | **Passing** (116 tests, 0 failures, 0 skipped) |
+| Full stack: smoke test (34 checks) + Playwright (6 journeys) | CI `e2e` job (`docker compose up`) | **Passing** |
+| k6 load test with invariant checks | CI `load` job (manual dispatch) | **Passing** ([run 46754088508](https://github.com/kevinnngoo/ledgerguard/actions/runs/46754088508)) |
+| SQL-level locking and idempotency proof | CI `database` job | **Passing** |
+| Frontend lint, typecheck, unit tests, build | CI `frontend` job | **Passing** |
+| EXPLAIN ANALYZE study (1M transactions) | local PostgreSQL 16 | Measured ([docs/performance.md](docs/performance.md)) |
 
 ## Measured results
 
-See [docs/case-studies.md](docs/case-studies.md). Headline (PostgreSQL 16, 2 vCPU dev container, 25 concurrent sessions, $100 withdrawals from $1,000):
+All from [docs/case-studies.md](docs/case-studies.md) and [docs/performance.md](docs/performance.md); none are estimates.
 
-| Strategy | Approved | Paid out |
-| --- | --- | --- |
-| Read-check-write without locks | 25 / 25 | $2,500 |
-| `SELECT … FOR UPDATE` | 10 / 25 | $1,000 |
-
-Load tests (k6) and query-plan benchmarks have **not** been run yet; no throughput or latency figures are claimed.
+| What | Result |
+| --- | --- |
+| 25 concurrent $100 withdrawals from $1,000, **no lock** | 25 approved, $2,500 paid out |
+| Same, with `SELECT … FOR UPDATE` | exactly 10 approved |
+| 100 concurrent requests with one idempotency key | 1 executed, 99 replayed |
+| 24h outgoing-limit risk query (inside the lock), 1M transactions | 1.608 ms → **0.086 ms** with a partial index (V3) |
+| k6 on a 4-vCPU CI runner: 100 transfers/s + 100 reads/s | transfer p50 **3.5 ms**, p99 182.8 ms; 0 technical errors (was p50 7.6 s before caching BCrypt checks) |
+| k6: 50 VUs hammering one $1,000 account with $1 withdrawals | ~455 req/s on one locked row, exactly 1,000 posted, final balance $0.00 |
 
 ## Known limitations
 
 - Single currency (USD). No FX, no multi-currency journals.
-- Reconciliation against external CSV records, exception management, manual-approval workflow and k6 load tests are not implemented yet (see [ROADMAP.md](ROADMAP.md)).
+- No manual-approval queue or Prometheus/Grafana dashboards yet (see [ROADMAP.md](ROADMAP.md)).
+- Reconciliation covers deposits and withdrawals (external money movement); internal transfers are not reconciled.
+- Load numbers come from a shared 4-vCPU CI runner, not production hardware.
+- Successful credential checks are cached for 5 minutes, so a password change takes effect only after that delay.
 - Demo authentication (HTTP Basic, five shared-password users). A real deployment would use an identity provider.
 - The outbox broker and its de-duplicating consumer are in-process and in-memory. Kafka is deliberately deferred ([ADR 0006](docs/adr/0006-transactional-outbox-and-kafka-timing.md)).
 - Every deposit and withdrawal locks the single clearing account, which is a throughput bottleneck by design for now.
@@ -148,6 +182,7 @@ Load tests (k6) and query-plan benchmarks have **not** been run yet; no throughp
 - [ARCHITECTURE.md](ARCHITECTURE.md): diagrams, invariants, locking, idempotency, outbox, security
 - [docs/adr/](docs/adr): architecture decision records
 - [docs/case-studies.md](docs/case-studies.md): measured engineering case studies
+- [docs/performance.md](docs/performance.md): EXPLAIN ANALYZE study and k6 load results
 - [LEARNING_GUIDE.md](LEARNING_GUIDE.md): every concept mapped to the code, with exercises
 - [INTERVIEW_GUIDE.md](INTERVIEW_GUIDE.md): how to explain the system, with hard questions
 - [ROADMAP.md](ROADMAP.md), [BACKLOG.md](BACKLOG.md), [CLAUDE.md](CLAUDE.md)
