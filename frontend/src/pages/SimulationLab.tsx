@@ -112,6 +112,7 @@ export function SimulationLab() {
         <DuplicateSubmissions />
         <Rollback />
         <EventRecovery />
+        <ReconciliationScenario />
       </div>
     </>
   )
@@ -307,3 +308,51 @@ function AttemptTable({ attempts, showReplay = false }: { attempts: Attempt[]; s
   )
 }
 
+
+interface ReconScenarioResult {
+  csv: string
+  planted: { description: string; expectedFinding: string; detected: boolean }[]
+  allDetected: boolean
+  balanceBefore: string
+  balanceAfter: string
+  ledgerHealthy: boolean
+  run: { run: { id: string; externalRecords: number; internalRecords: number; matched: number; exceptions: number } }
+}
+
+function ReconciliationScenario() {
+  const r = useRunner<ReconScenarioResult>()
+  const res = r.result
+  return (
+    <Card title="5 · Reconciliation with planted discrepancies">
+      <p className="mb-3 text-sm text-slate-400">
+        Posts six transactions to a fresh account, then reconciles a synthetic statement that hides five problems: a short-paid amount, a wrong currency, a duplicated line, a missing line and an unknown reference. The engine must find each one and must not change the ledger.
+      </p>
+      <Button disabled={r.busy} onClick={() => r.run(() => api.simulation<ReconScenarioResult>('reconciliation', {}))}>
+        <Play className="h-4 w-4" aria-hidden /> {r.busy ? 'Running…' : 'Run'}
+      </Button>
+      <div className="mt-3">
+        <ErrorBanner error={r.error} />
+      </div>
+      {res && (
+        <div className="mt-4 space-y-3">
+          <ul className="space-y-1">
+            {res.planted.map((p) => (
+              <Check key={p.expectedFinding} ok={p.detected}>
+                {p.description} → <span className="font-mono text-xs">{p.expectedFinding}</span>
+              </Check>
+            ))}
+            <Check ok={res.run.run.matched === 3}>
+              {res.run.run.externalRecords} statement lines, {res.run.run.internalRecords} ledger records, {res.run.run.matched} matched, {res.run.run.exceptions} exceptions
+            </Check>
+            <Check ok={res.balanceBefore === res.balanceAfter && res.ledgerHealthy}>
+              Ledger untouched: balance {money(res.balanceBefore)} before and {money(res.balanceAfter)} after; integrity healthy
+            </Check>
+          </ul>
+          <Link className="text-sm text-teal-300 hover:underline" to={`/reconciliation?run=${res.run.run.id}`}>
+            Open this run in Reconciliation →
+          </Link>
+        </div>
+      )}
+    </Card>
+  )
+}

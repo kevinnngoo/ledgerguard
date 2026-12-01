@@ -97,6 +97,14 @@ jobs:
           npm run typecheck
           npx playwright install --with-deps chromium
           npx playwright test
+      - name: Print screenshots as base64 (manual runs only, for README images)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          for f in e2e/screenshots/*.png; do
+            echo "BEGIN_SCREENSHOT $(basename "$f")"
+            base64 -w 0 "$f"; echo
+            echo "END_SCREENSHOT"
+          done
       - name: Collect container logs
         if: always()
         run: docker compose logs --no-color > compose.log 2>&1 || true

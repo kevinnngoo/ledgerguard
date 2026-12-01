@@ -115,6 +115,29 @@ test('operator: every Simulation Lab scenario passes against the real database',
   await page.screenshot({ path: `${SHOTS}/01-overview.png`, fullPage: true })
 })
 
+test('operator: reconciliation finds planted discrepancies and an exception is resolved', async ({ page }) => {
+  await login(page, 'operator')
+  await nav(page, 'Simulation Lab', 'Simulation Lab')
+  const c = card(page, /Reconciliation with planted discrepancies/)
+  await c.getByRole('button', { name: 'Run' }).click()
+  await expect(c.getByText(/7 statement lines, 6 ledger records, 3 matched, 5 exceptions/)).toBeVisible({ timeout: 60_000 })
+  await expect(c.getByLabel('fail')).toHaveCount(0)
+  await expect(c.getByLabel('pass')).toHaveCount(7)
+
+  await c.getByRole('link', { name: /Open this run in Reconciliation/ }).click()
+  await expect(page.getByRole('heading', { name: 'Reconciliation', level: 1 })).toBeVisible()
+  await expect(page.getByText('MATCHED BY ATTRIBUTES')).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/09-reconciliation.png`, fullPage: true })
+
+  const amountRow = page.locator('tbody tr').filter({ hasText: 'AMOUNT_MISMATCH' })
+  await amountRow.getByRole('button', { name: 'Resolve' }).click()
+  await expect(amountRow.getByRole('alert')).toContainText('requires a note')
+  await amountRow.getByLabel('Note for AMOUNT_MISMATCH').fill('Bank deducted a 0.50 fee; fee booked separately')
+  await amountRow.getByRole('button', { name: 'Resolve' }).click()
+  await expect(amountRow.getByText('RESOLVED')).toBeVisible()
+  await expect(amountRow.getByText('Bank deducted a 0.50 fee')).toBeVisible()
+})
+
 test('approver: reverses a transfer it did not initiate', async ({ page }) => {
   await login(page, 'approver')
   await nav(page, 'Transactions', 'Transactions')

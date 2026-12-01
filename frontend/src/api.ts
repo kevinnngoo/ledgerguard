@@ -117,6 +117,67 @@ export interface AuditEvent {
   createdAt: string
 }
 
+export interface ReconRun {
+  id: string
+  sourceName: string
+  accountId: string | null
+  periodFrom: string
+  periodTo: string
+  cutoffAt: string
+  externalRecords: number
+  internalRecords: number
+  matched: number
+  exceptions: number
+  openExceptions: number
+  initiatedBy: string
+  createdAt: string
+}
+
+export interface ReconRecord {
+  id: number
+  rowNumber: number
+  externalId: string
+  transactionReference: string | null
+  type: string
+  amount: string
+  currency: string
+  valueDate: string
+  matchStatus: 'MATCHED' | 'MATCHED_BY_ATTRIBUTES' | 'DISCREPANCY' | 'DUPLICATE' | 'UNMATCHED'
+  matchedTransactionId: string | null
+  internalReference: string | null
+  internalAmount: string | null
+  internalCurrency: string | null
+  internalPostedDate: string | null
+}
+
+export type ReconExceptionStatus = 'OPEN' | 'INVESTIGATING' | 'RESOLVED' | 'DISMISSED'
+
+export interface ReconException {
+  id: string
+  runId: string
+  type: string
+  severity: 'LOW' | 'MEDIUM' | 'HIGH'
+  externalRecordId: number | null
+  externalRowNumber: number | null
+  transactionId: string | null
+  transactionReference: string | null
+  expectedValue: string | null
+  observedValue: string | null
+  difference: string | null
+  status: ReconExceptionStatus
+  assignedTo: string | null
+  resolutionNote: string | null
+  createdAt: string
+  updatedAt: string
+  resolvedAt: string | null
+}
+
+export interface ReconRunDetail {
+  run: ReconRun
+  externalRecords: ReconRecord[]
+  exceptions: ReconException[]
+}
+
 export interface Me {
   username: string
   roles: string[]
@@ -182,6 +243,18 @@ async function request<T>(method: string, path: string, body?: unknown, headers:
   return { status: response.status, data: parsed as T, replayed }
 }
 
+async function upload<T>(path: string, form: FormData): Promise<T> {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { Accept: 'application/json', ...(authHeader ? { Authorization: authHeader } : {}) },
+    body: form,
+  })
+  const text = await response.text()
+  const parsed: unknown = text ? JSON.parse(text) : null
+  if (!response.ok) throw new ApiError({ ...((parsed ?? {}) as Problem), status: response.status })
+  return parsed as T
+}
+
 const get = async <T,>(path: string) => (await request<T>('GET', path)).data
 
 function query(params: Record<string, string | number | boolean | undefined | null>): string {
@@ -224,6 +297,18 @@ export const api = {
   integrity: () => get<IntegrityReport>('/api/v1/ledger/integrity'),
 
   audit: (page = 0, resourceType?: string) => get<Page<AuditEvent>>('/api/v1/audit-events' + query({ page, size: 50, resourceType })),
+
+  reconRuns: (page = 0) => get<Page<ReconRun>>('/api/v1/reconciliation/runs' + query({ page, size: 20 })),
+  reconRun: (id: string) => get<ReconRunDetail>(`/api/v1/reconciliation/runs/${id}`),
+  reconExceptions: (p: { status?: string; runId?: string; page?: number }) =>
+    get<Page<ReconException>>('/api/v1/reconciliation/exceptions' + query({ ...p, size: 50 })),
+  startRecon: (file: File, accountId?: string, from?: string, to?: string) => {
+    const form = new FormData()
+    form.append('file', file)
+    return upload<ReconRunDetail>('/api/v1/reconciliation/runs' + query({ accountId, from, to }), form)
+  },
+  updateReconException: async (id: string, body: { status?: ReconExceptionStatus; assignedTo?: string; note?: string }) =>
+    (await request<ReconException>('PATCH', `/api/v1/reconciliation/exceptions/${id}`, body)).data,
 
   simulation: async <T,>(name: string, body: unknown) => (await request<T>('POST', `/api/v1/simulations/${name}`, body)).data,
 }

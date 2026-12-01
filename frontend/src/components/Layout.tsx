@@ -1,14 +1,15 @@
 import { NavLink, Outlet } from 'react-router-dom'
-import { Activity, BookOpen, FlaskConical, LayoutDashboard, LogOut, ScrollText, ShieldCheck, Wallet } from 'lucide-react'
+import { Activity, BookOpen, FlaskConical, GitCompareArrows, LayoutDashboard, LogOut, ScrollText, ShieldCheck, Wallet } from 'lucide-react'
 import { useAuth } from '../auth'
 
-// Only implemented areas are listed. Reconciliation, exceptions, risk rules and settings are on
-// the roadmap and deliberately absent rather than shown as non-functional links.
+// Only implemented areas are listed. Risk-rule configuration and settings are on the roadmap and
+// deliberately absent rather than shown as non-functional links.
 const nav = [
   { to: '/', label: 'Overview', icon: LayoutDashboard, role: 'VIEWER' },
   { to: '/accounts', label: 'Accounts', icon: Wallet, role: 'VIEWER' },
   { to: '/transactions', label: 'Transactions', icon: Activity, role: 'VIEWER' },
   { to: '/ledger', label: 'Ledger & integrity', icon: BookOpen, role: 'VIEWER' },
+  { to: '/reconciliation', label: 'Reconciliation', icon: GitCompareArrows, role: 'VIEWER' },
   { to: '/simulation', label: 'Simulation Lab', icon: FlaskConical, role: 'OPERATOR' },
   { to: '/audit', label: 'Audit trail', icon: ScrollText, role: 'AUDITOR' },
 ]
