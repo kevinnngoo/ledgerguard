@@ -98,7 +98,7 @@ jobs:
           npm ci
           npm run typecheck
           npx playwright install --with-deps chromium
-          npx playwright test
+          GRAFANA_URL=http://localhost:3001 npx playwright test
       - name: Print screenshots as base64 (manual runs only, for README images)
         if: github.event_name == 'workflow_dispatch'
         run: |

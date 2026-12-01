@@ -162,3 +162,19 @@ test('auditor: reads the audit trail; viewer cannot see the Simulation Lab', asy
   await expect(page.getByRole('link', { name: 'Simulation Lab' })).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Audit trail' })).toHaveCount(0)
 })
+
+test('grafana: operations dashboard renders with live metrics', async ({ browser }) => {
+  const grafana = process.env.GRAFANA_URL
+  test.skip(!grafana, 'GRAFANA_URL not set (observability profile not running)')
+  const context = await browser.newContext({
+    httpCredentials: { username: 'admin', password: process.env.GRAFANA_ADMIN_PASSWORD ?? PASSWORD },
+    viewport: { width: 1440, height: 1100 },
+  })
+  const page = await context.newPage()
+  await page.goto(`${grafana}/d/ledgerguard-ops/ledgerguard-operations?orgId=1&from=now-15m&to=now&kiosk`)
+  await expect(page.getByText('Transactions by outcome')).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText('Transaction latency (p50 / p95 / p99)')).toBeVisible()
+  await page.waitForTimeout(4000) // let panels finish querying Prometheus
+  await page.screenshot({ path: `${SHOTS}/10-grafana.png`, fullPage: true })
+  await context.close()
+})
