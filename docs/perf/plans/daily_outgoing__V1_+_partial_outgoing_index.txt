@@ -1,0 +1,13 @@
+Aggregate  (cost=44.17..44.18 rows=1 width=32) (actual time=0.047..0.048 rows=1 loops=1)
+  Buffers: shared hit=21
+  ->  Bitmap Heap Scan on transactions  (cost=4.53..44.14 rows=10 width=6) (actual time=0.020..0.037 rows=18 loops=1)
+        Recheck Cond: ((source_account_id = 'b78bbab2-2ed9-47d3-9586-f7917d3d6a8d'::uuid) AND (posted_at >= (now() - '24:00:00'::interval)) AND ((status)::text = 'POSTED'::text) AND ((type)::text = ANY ('{WITHDRAWAL,TRANSFER}'::text[])))
+        Heap Blocks: exact=18
+        Buffers: shared hit=21
+        ->  Bitmap Index Scan on ix_transactions_outgoing_posted  (cost=0.00..4.53 rows=10 width=0) (actual time=0.013..0.013 rows=18 loops=1)
+              Index Cond: ((source_account_id = 'b78bbab2-2ed9-47d3-9586-f7917d3d6a8d'::uuid) AND (posted_at >= (now() - '24:00:00'::interval)))
+              Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=252
+Planning Time: 0.596 ms
+Execution Time: 0.085 ms

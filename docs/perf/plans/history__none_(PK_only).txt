@@ -1,0 +1,10 @@
+Limit  (cost=0.43..2050.01 rows=50 width=580) (actual time=0.029..5.027 rows=50 loops=1)
+  Buffers: shared hit=914
+  ->  Index Scan Backward using journal_entries_pkey on journal_entries  (cost=0.43..77474.77 rows=1890 width=580) (actual time=0.028..5.019 rows=50 loops=1)
+        Filter: (account_id = 'b78bbab2-2ed9-47d3-9586-f7917d3d6a8d'::uuid)
+        Rows Removed by Filter: 51137
+        Buffers: shared hit=914
+Planning:
+  Buffers: shared hit=111
+Planning Time: 0.319 ms
+Execution Time: 5.061 ms

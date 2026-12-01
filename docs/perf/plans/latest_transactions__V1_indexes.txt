@@ -1,0 +1,13 @@
+Limit  (cost=0.55..3.69 rows=20 width=321) (actual time=0.080..0.084 rows=20 loops=1)
+  Buffers: shared hit=34
+  ->  Incremental Sort  (cost=0.55..156730.66 rows=1000000 width=321) (actual time=0.080..0.081 rows=20 loops=1)
+        Sort Key: created_at DESC, reference DESC
+        Presorted Key: created_at
+        Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 30kB  Peak Memory: 30kB
+        Buffers: shared hit=34
+        ->  Index Scan using ix_transactions_created_at on transactions  (cost=0.42..112896.12 rows=1000000 width=321) (actual time=0.008..0.038 rows=21 loops=1)
+              Buffers: shared hit=24
+Planning:
+  Buffers: shared hit=236
+Planning Time: 0.457 ms
+Execution Time: 0.109 ms

@@ -1,0 +1,18 @@
+Limit  (cost=0.51..17.67 rows=100 width=20) (actual time=1515.875..1515.876 rows=0 loops=1)
+  Buffers: shared hit=6 read=29115
+  ->  GroupAggregate  (cost=0.51..166351.93 rows=969532 width=20) (actual time=1515.874..1515.874 rows=0 loops=1)
+        Group Key: transaction_id, currency
+        Filter: (sum(CASE WHEN ((direction)::text = 'DEBIT'::text) THEN amount ELSE (- amount) END) <> '0'::numeric)
+        Rows Removed by Filter: 949724
+        Buffers: shared hit=6 read=29115
+        ->  Incremental Sort  (cost=0.51..127992.77 rows=1899448 width=32) (actual time=0.074..823.371 rows=1899448 loops=1)
+              Sort Key: transaction_id, currency
+              Presorted Key: transaction_id
+              Full-sort Groups: 59358  Sort Method: quicksort  Average Memory: 27kB  Peak Memory: 27kB
+              Buffers: shared hit=6 read=29115
+              ->  Index Scan using ix_journal_entries_transaction on journal_entries  (cost=0.43..74894.15 rows=1899448 width=32) (actual time=0.030..421.094 rows=1899448 loops=1)
+                    Buffers: shared read=29115
+Planning:
+  Buffers: shared hit=115 read=27
+Planning Time: 0.462 ms
+Execution Time: 1515.936 ms

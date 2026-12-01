@@ -1,0 +1,16 @@
+Finalize Aggregate  (cost=33148.90..33148.91 rows=1 width=32) (actual time=91.893..92.075 rows=1 loops=1)
+  Buffers: shared hit=4050 read=17688
+  ->  Gather  (cost=33148.68..33148.89 rows=2 width=32) (actual time=89.857..92.057 rows=3 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=4050 read=17688
+        ->  Partial Aggregate  (cost=32148.68..32148.69 rows=1 width=32) (actual time=86.553..86.554 rows=1 loops=3)
+              Buffers: shared hit=4050 read=17688
+              ->  Parallel Seq Scan on transactions  (cost=0.00..32148.67 rows=4 width=6) (actual time=23.490..86.533 rows=6 loops=3)
+                    Filter: (((type)::text = ANY ('{WITHDRAWAL,TRANSFER}'::text[])) AND (source_account_id = 'b78bbab2-2ed9-47d3-9586-f7917d3d6a8d'::uuid) AND ((status)::text = 'POSTED'::text) AND (posted_at >= (now() - '24:00:00'::interval)))
+                    Rows Removed by Filter: 333327
+                    Buffers: shared hit=4050 read=17688
+Planning:
+  Buffers: shared hit=185
+Planning Time: 0.458 ms
+Execution Time: 92.116 ms

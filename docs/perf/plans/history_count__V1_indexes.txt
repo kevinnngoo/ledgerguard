@@ -1,0 +1,10 @@
+Aggregate  (cost=78.13..78.14 rows=1 width=8) (actual time=0.519..0.520 rows=1 loops=1)
+  Buffers: shared hit=14
+  ->  Index Only Scan using ix_journal_entries_account on journal_entries  (cost=0.43..73.42 rows=1885 width=0) (actual time=0.040..0.373 rows=1945 loops=1)
+        Index Cond: (account_id = 'b78bbab2-2ed9-47d3-9586-f7917d3d6a8d'::uuid)
+        Heap Fetches: 0
+        Buffers: shared hit=14
+Planning:
+  Buffers: shared hit=130
+Planning Time: 0.564 ms
+Execution Time: 0.574 ms

@@ -123,7 +123,7 @@ test('approver: reverses a transfer it did not initiate', async ({ page }) => {
   await page.getByRole('link', { name: /^TX-/ }).first().click()
   await page.getByLabel('Reversal reason').fill('E2E: customer dispute')
   await page.getByRole('button', { name: 'Post reversal' }).click()
-  await expect(page.getByText('REVERSED')).toBeVisible()
+  await expect(page.getByText('REVERSED', { exact: true })).toBeVisible()
   await expect(page.getByText('Reversed by')).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/07-reversal.png`, fullPage: true })
 })

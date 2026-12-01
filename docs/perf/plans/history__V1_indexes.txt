@@ -1,0 +1,9 @@
+Limit  (cost=0.43..194.62 rows=50 width=580) (actual time=0.010..0.133 rows=50 loops=1)
+  Buffers: shared hit=51
+  ->  Index Scan using ix_journal_entries_account on journal_entries  (cost=0.43..7321.38 rows=1885 width=580) (actual time=0.009..0.128 rows=50 loops=1)
+        Index Cond: (account_id = 'b78bbab2-2ed9-47d3-9586-f7917d3d6a8d'::uuid)
+        Buffers: shared hit=51
+Planning:
+  Buffers: shared hit=160
+Planning Time: 0.433 ms
+Execution Time: 0.165 ms

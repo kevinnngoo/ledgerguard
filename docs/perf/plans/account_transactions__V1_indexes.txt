@@ -1,0 +1,15 @@
+Limit  (cost=59.80..1247.37 rows=20 width=321) (actual time=7.879..7.883 rows=20 loops=1)
+  Buffers: shared hit=8596
+  ->  Incremental Sort  (cost=59.80..117985.49 rows=1986 width=321) (actual time=7.878..7.880 rows=20 loops=1)
+        Sort Key: created_at DESC, reference DESC
+        Presorted Key: created_at
+        Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 30kB  Peak Memory: 30kB
+        Buffers: shared hit=8596
+        ->  Index Scan using ix_transactions_created_at on transactions  (cost=0.42..117896.12 rows=1986 width=321) (actual time=2.037..7.832 rows=21 loops=1)
+              Filter: ((source_account_id = 'b78bbab2-2ed9-47d3-9586-f7917d3d6a8d'::uuid) OR (destination_account_id = 'b78bbab2-2ed9-47d3-9586-f7917d3d6a8d'::uuid))
+              Rows Removed by Filter: 8542
+              Buffers: shared hit=8587
+Planning:
+  Buffers: shared hit=239
+Planning Time: 0.548 ms
+Execution Time: 7.911 ms

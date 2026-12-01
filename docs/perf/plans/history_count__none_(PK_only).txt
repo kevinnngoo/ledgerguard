@@ -1,0 +1,16 @@
+Finalize Aggregate  (cost=34286.14..34286.15 rows=1 width=8) (actual time=69.205..69.585 rows=1 loops=1)
+  Buffers: shared hit=6489 read=16902
+  ->  Gather  (cost=34285.93..34286.14 rows=2 width=8) (actual time=69.198..69.579 rows=3 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=6489 read=16902
+        ->  Partial Aggregate  (cost=33285.93..33285.94 rows=1 width=8) (actual time=64.207..64.207 rows=1 loops=3)
+              Buffers: shared hit=6489 read=16902
+              ->  Parallel Seq Scan on journal_entries  (cost=0.00..33283.96 rows=788 width=0) (actual time=0.061..62.731 rows=648 loops=3)
+                    Filter: (account_id = 'b78bbab2-2ed9-47d3-9586-f7917d3d6a8d'::uuid)
+                    Rows Removed by Filter: 632501
+                    Buffers: shared hit=6489 read=16902
+Planning:
+  Buffers: shared hit=80
+Planning Time: 0.276 ms
+Execution Time: 69.649 ms

@@ -1,0 +1,14 @@
+Finalize Aggregate  (cost=34190.57..34190.58 rows=1 width=48) (actual time=181.568..183.913 rows=1 loops=1)
+  Buffers: shared hit=10301 read=11437
+  ->  Gather  (cost=34190.34..34190.55 rows=2 width=48) (actual time=178.825..183.890 rows=3 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=10301 read=11437
+        ->  Partial Aggregate  (cost=33190.34..33190.35 rows=1 width=48) (actual time=175.716..175.717 rows=1 loops=3)
+              Buffers: shared hit=10301 read=11437
+              ->  Parallel Seq Scan on transactions  (cost=0.00..25898.67 rows=416667 width=21) (actual time=0.210..64.971 rows=333333 loops=3)
+                    Buffers: shared hit=10295 read=11437
+Planning:
+  Buffers: shared hit=170
+Planning Time: 0.365 ms
+Execution Time: 183.964 ms
