@@ -125,9 +125,10 @@ ok "whole ledger healthy: $(field .journalEntries) entries, debits $(field .tota
 
 call auditor GET '/api/v1/audit-events?size=5'
 expect_status 200 "auditor reads audit trail"
-call admin GET /actuator/prometheus
+STATUS=$(curl -s -u "admin:$PW" -H 'Accept: text/plain' -o /tmp/lg_metrics -w '%{http_code}' "$BASE/actuator/prometheus")
+BODY_OUT=$(head -c 300 /tmp/lg_metrics)
 expect_status 200 "admin reads Prometheus metrics"
-echo "$BODY_OUT" | grep -q '^ledgerguard_transactions_total' || fail "transaction metric missing"
+grep -q '^ledgerguard_transactions_total' /tmp/lg_metrics || fail "transaction metric missing"
 ok "ledgerguard_transactions_total metric exported"
 
 echo "PASS: $PASS checks"
