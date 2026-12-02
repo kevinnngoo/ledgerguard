@@ -24,5 +24,11 @@ public record LedgerGuardProperties(
 
     public record Simulation(boolean enabled, int maxConcurrentRequests) {}
 
-    public record Outbox(boolean enabled, long pollIntervalMs, int batchSize, long maxBackoffSeconds) {}
+    public record Outbox(boolean enabled, long pollIntervalMs, int batchSize, long maxBackoffSeconds,
+                         int maxBatchesPerRun) {
+        /** Batches one scheduler run may publish back to back while each comes back full. */
+        public int batchesPerRun() {
+            return maxBatchesPerRun > 0 ? maxBatchesPerRun : 1;
+        }
+    }
 }

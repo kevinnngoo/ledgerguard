@@ -119,6 +119,7 @@ Paths are relative to `backend/src/main/java/com/ledgerguard/` unless noted.
 ## 13. Transactional outbox and at-least-once delivery (advanced)
 
 - **Where:** `outbox/OutboxRepository.append` (same transaction as the posting), `outbox/OutboxPublisher` (`FOR UPDATE SKIP LOCKED`, backoff), `outbox/SimulatedBroker` (outage switch, de-duplicating consumer), `outbox/OutboxScheduler`.
+- **Throughput:** `OutboxPublisher.drain()` keeps publishing batches while they come back full (up to `max-batches-per-run`), because one batch per poll could not keep up with load (docs/performance.md).
 - **Tests:** `OutboxIntegrationTest`; `SimulationIntegrationTest.eventRecoveryScenario`.
 - **Interview questions:** Why not publish to Kafka inside the transaction? Why is delivery at-least-once and not exactly-once? What does `SKIP LOCKED` buy you?
 - **Exercise:** add a persistent `processed_events` table and a consumer that updates a "daily volume" table exactly once per event, even when delivered twice.
@@ -158,7 +159,7 @@ Paths are relative to `backend/src/main/java/com/ledgerguard/` unless noted.
   - Incremental Sort uses an index's existing order for a prefix of the sort key.
 - **Trade-offs:** every index costs disk (37 MB here) and write time. Partial indexes help when queries always filter on the same condition.
 - **Interview questions:** Why is `count(*)` slow on large tables in PostgreSQL? When does the planner choose a Seq Scan even when an index exists? What is a covering (index-only) scan?
-- **Exercise:** run the study yourself, then rewrite the "account transactions" query as a `UNION ALL` of two index-ordered scans with `LIMIT`, and measure the difference.
+- **Exercise:** run the study yourself, then read `TransactionRepository.page`, which rewrites the "account transactions" query as a `UNION ALL` of two index-ordered scans with `LIMIT`. Explain why the branches cannot return duplicates, and measure the difference against the `OR` version.
 
 ## 17. End-to-end and load testing (intermediate)
 

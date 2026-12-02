@@ -1,0 +1,266 @@
+### q1_account_history_page  median 0.275 ms  (runs: 0.307 0.276 0.266 0.327 0.257 0.262 0.275)
+    Limit  (cost=0.43..196.34 rows=50 width=580) (actual time=0.030..0.192 rows=50 loops=1)
+      Buffers: shared hit=53
+      ->  Index Scan using ix_journal_entries_account on journal_entries  (cost=0.43..6563.56 rows=1675 width=580) (actual time=0.029..0.188 rows=50 loops=1)
+            Index Cond: (account_id = '40384ee7-a34c-41be-a00b-05650cc6a732'::uuid)
+            Buffers: shared hit=53
+    Planning:
+      Buffers: shared hit=159
+    Planning Time: 1.334 ms
+    Execution Time: 0.275 ms
+
+### q2_account_history_count_customer  median 0.396 ms  (runs: 0.361 0.471 0.343 0.362 0.396 0.423 0.451)
+    Aggregate  (cost=93.93..93.94 rows=1 width=8) (actual time=0.402..0.403 rows=1 loops=1)
+      Buffers: shared hit=18
+      ->  Index Only Scan using ix_journal_entries_account on journal_entries  (cost=0.43..89.74 rows=1675 width=0) (actual time=0.042..0.267 rows=1716 loops=1)
+            Index Cond: (account_id = '40384ee7-a34c-41be-a00b-05650cc6a732'::uuid)
+            Heap Fetches: 0
+            Buffers: shared hit=18
+    Planning:
+      Buffers: shared hit=129
+    Planning Time: 1.636 ms
+    Execution Time: 0.451 ms
+
+### q3_account_history_count_clearing  median 34.041 ms  (runs: 34.041 37.940 41.100 33.726 34.229 32.204 33.517)
+    Finalize Aggregate  (cost=14071.15..14071.16 rows=1 width=8) (actual time=30.234..33.441 rows=1 loops=1)
+      Buffers: shared hit=2498
+      ->  Gather  (cost=14070.94..14071.15 rows=2 width=8) (actual time=30.080..33.433 rows=3 loops=1)
+            Workers Planned: 2
+            Workers Launched: 2
+            Buffers: shared hit=2498
+            ->  Partial Aggregate  (cost=13070.94..13070.95 rows=1 width=8) (actual time=26.519..26.520 rows=1 loops=3)
+                  Buffers: shared hit=2498
+                  ->  Parallel Index Only Scan using ix_journal_entries_account on journal_entries  (cost=0.43..12783.19 rows=115099 width=0) (actual time=0.026..22.671 rows=93860 loops=3)
+                        Index Cond: (account_id = '00000000-0000-0000-0000-000000000001'::uuid)
+                        Heap Fetches: 0
+                        Buffers: shared hit=2498
+    Planning:
+      Buffers: shared hit=129
+    Planning Time: 1.057 ms
+    Execution Time: 33.517 ms
+
+### q4_transactions_by_account  median 11.066 ms  (runs: 13.724 12.744 10.684 10.979 11.066 11.288 10.305)
+    Limit  (cost=67.50..1408.85 rows=20 width=316) (actual time=10.227..10.230 rows=20 loops=1)
+      Buffers: shared hit=11366
+      ->  Incremental Sort  (cost=67.50..114753.35 rows=1710 width=316) (actual time=10.225..10.227 rows=20 loops=1)
+            Sort Key: created_at DESC, reference DESC
+            Presorted Key: created_at
+            Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 30kB  Peak Memory: 30kB
+            Buffers: shared hit=11366
+            ->  Index Scan using ix_transactions_created_at on transactions  (cost=0.42..114676.40 rows=1710 width=316) (actual time=0.545..10.109 rows=21 loops=1)
+                  Filter: ((source_account_id = '40384ee7-a34c-41be-a00b-05650cc6a732'::uuid) OR (destination_account_id = '40384ee7-a34c-41be-a00b-05650cc6a732'::uuid))
+                  Rows Removed by Filter: 11294
+                  Buffers: shared hit=11357
+    Planning:
+      Buffers: shared hit=209
+    Planning Time: 1.581 ms
+    Execution Time: 10.305 ms
+
+### q4b_transactions_by_empty_account  median 1210.143 ms  (runs: 1169.585 1215.553 1253.048 1244.817 1208.118 1210.143 1175.483)
+    Limit  (cost=67.50..1408.85 rows=20 width=316) (actual time=1175.391..1175.392 rows=0 loops=1)
+      Buffers: shared hit=813838 read=189987
+      ->  Incremental Sort  (cost=67.50..114753.35 rows=1710 width=316) (actual time=1175.389..1175.389 rows=0 loops=1)
+            Sort Key: created_at DESC, reference DESC
+            Presorted Key: created_at
+            Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+            Buffers: shared hit=813838 read=189987
+            ->  Index Scan using ix_transactions_created_at on transactions  (cost=0.42..114676.40 rows=1710 width=316) (actual time=1175.282..1175.282 rows=0 loops=1)
+                  Filter: ((source_account_id = 'd214f33f-cc53-447a-a3eb-e81ca421b0c0'::uuid) OR (destination_account_id = 'd214f33f-cc53-447a-a3eb-e81ca421b0c0'::uuid))
+                  Rows Removed by Filter: 1001000
+                  Buffers: shared hit=813831 read=189985
+    Planning:
+      Buffers: shared hit=173 read=36
+    Planning Time: 1.676 ms
+    Execution Time: 1175.483 ms
+
+### q4c_transactions_by_empty_account_union  median 0.283 ms  (runs: 0.285 0.268 0.303 0.283 0.278 0.250 0.331)
+    Limit  (cost=8.80..89.05 rows=20 width=316) (actual time=0.108..0.109 rows=0 loops=1)
+      Buffers: shared hit=9
+      ->  Merge Append  (cost=8.80..169.29 rows=40 width=316) (actual time=0.107..0.108 rows=0 loops=1)
+            Sort Key: transactions.created_at DESC, transactions.reference DESC
+            Buffers: shared hit=9
+            ->  Limit  (cost=4.40..84.55 rows=20 width=316) (actual time=0.081..0.081 rows=0 loops=1)
+                  Buffers: shared hit=6
+                  ->  Incremental Sort  (cost=4.40..3194.17 rows=796 width=316) (actual time=0.081..0.081 rows=0 loops=1)
+                        Sort Key: transactions.created_at DESC, transactions.reference DESC
+                        Presorted Key: transactions.created_at
+                        Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+                        Buffers: shared hit=6
+                        ->  Index Scan using ix_transactions_source on transactions  (cost=0.42..3158.35 rows=796 width=316) (actual time=0.022..0.022 rows=0 loops=1)
+                              Index Cond: (source_account_id = 'd214f33f-cc53-447a-a3eb-e81ca421b0c0'::uuid)
+                              Buffers: shared hit=3
+            ->  Limit  (cost=4.39..84.33 rows=20 width=316) (actual time=0.026..0.026 rows=0 loops=1)
+                  Buffers: shared hit=3
+                  ->  Incremental Sort  (cost=4.39..3661.58 rows=915 width=316) (actual time=0.026..0.026 rows=0 loops=1)
+                        Sort Key: transactions_1.created_at DESC, transactions_1.reference DESC
+                        Presorted Key: transactions_1.created_at
+                        Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 25kB  Peak Memory: 25kB
+                        Buffers: shared hit=3
+                        ->  Index Scan using ix_transactions_destination on transactions transactions_1  (cost=0.42..3620.40 rows=915 width=316) (actual time=0.013..0.013 rows=0 loops=1)
+                              Index Cond: (destination_account_id = 'd214f33f-cc53-447a-a3eb-e81ca421b0c0'::uuid)
+                              Buffers: shared hit=3
+    Planning:
+      Buffers: shared hit=209
+    Planning Time: 1.725 ms
+    Execution Time: 0.331 ms
+
+### q4d_transactions_by_account_union  median 0.581 ms  (runs: 0.704 0.604 0.560 0.581 0.561 0.571 0.625)
+    Limit  (cost=8.80..89.05 rows=20 width=316) (actual time=0.438..0.444 rows=20 loops=1)
+      Buffers: shared hit=51
+      ->  Merge Append  (cost=8.80..169.29 rows=40 width=316) (actual time=0.437..0.442 rows=20 loops=1)
+            Sort Key: transactions.created_at DESC, transactions.reference DESC
+            Buffers: shared hit=51
+            ->  Limit  (cost=4.40..84.55 rows=20 width=316) (actual time=0.253..0.254 rows=11 loops=1)
+                  Buffers: shared hit=27
+                  ->  Incremental Sort  (cost=4.40..3194.17 rows=796 width=316) (actual time=0.253..0.253 rows=11 loops=1)
+                        Sort Key: transactions.created_at DESC, transactions.reference DESC
+                        Presorted Key: transactions.created_at
+                        Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 30kB  Peak Memory: 30kB
+                        Buffers: shared hit=27
+                        ->  Index Scan using ix_transactions_source on transactions  (cost=0.42..3158.35 rows=796 width=316) (actual time=0.030..0.179 rows=21 loops=1)
+                              Index Cond: (source_account_id = '40384ee7-a34c-41be-a00b-05650cc6a732'::uuid)
+                              Buffers: shared hit=24
+            ->  Limit  (cost=4.39..84.33 rows=20 width=316) (actual time=0.183..0.184 rows=10 loops=1)
+                  Buffers: shared hit=24
+                  ->  Incremental Sort  (cost=4.39..3661.58 rows=915 width=316) (actual time=0.183..0.183 rows=10 loops=1)
+                        Sort Key: transactions_1.created_at DESC, transactions_1.reference DESC
+                        Presorted Key: transactions_1.created_at
+                        Full-sort Groups: 1  Sort Method: quicksort  Average Memory: 30kB  Peak Memory: 30kB
+                        Buffers: shared hit=24
+                        ->  Index Scan using ix_transactions_destination on transactions transactions_1  (cost=0.42..3620.40 rows=915 width=316) (actual time=0.038..0.148 rows=21 loops=1)
+                              Index Cond: (destination_account_id = '40384ee7-a34c-41be-a00b-05650cc6a732'::uuid)
+                              Buffers: shared hit=24
+    Planning:
+      Buffers: shared hit=209
+    Planning Time: 1.723 ms
+    Execution Time: 0.625 ms
+
+### q5_daily_volume_14d  median 475.357 ms  (runs: 549.900 475.357 469.243 475.628 445.931 472.525 494.841)
+    Sort  (cost=5378153.04..5378153.54 rows=200 width=60) (actual time=478.037..478.039 rows=14 loops=1)
+      Sort Key: d.d
+      Sort Method: quicksort  Memory: 25kB
+      Buffers: shared hit=124795 read=29822
+      ->  HashAggregate  (cost=5378142.40..5378145.40 rows=200 width=60) (actual time=477.918..477.925 rows=14 loops=1)
+            Group Key: d.d
+            Batches: 1  Memory Usage: 40kB
+            Buffers: shared hit=124792 read=29822
+            ->  Nested Loop Left Join  (cost=0.44..3431753.52 rows=111222222 width=37) (actual time=211.596..435.355 rows=154007 loops=1)
+                  Buffers: shared hit=124792 read=29822
+                  ->  Function Scan on generate_series d  (cost=0.02..10.02 rows=1000 width=8) (actual time=211.494..211.516 rows=14 loops=1)
+                  ->  Index Scan using ix_transactions_created_at on transactions t  (cost=0.43..2319.52 rows=111222 width=37) (actual time=0.021..14.834 rows=11000 loops=14)
+                        Index Cond: ((created_at >= d.d) AND (created_at < (d.d + '1 day'::interval)))
+                        Buffers: shared hit=124792 read=29822
+    Planning:
+      Buffers: shared hit=165 read=37
+    Planning Time: 1.609 ms
+    JIT:
+      Functions: 14
+      Options: Inlining true, Optimization true, Expressions true, Deforming true
+      Timing: Generation 1.526 ms, Inlining 73.350 ms, Optimization 72.093 ms, Emission 66.055 ms, Total 213.025 ms
+    Execution Time: 494.841 ms
+
+### q5b_daily_volume_14d_rewritten  median 204.953 ms  (runs: 179.061 200.086 202.104 217.396 205.729 212.546 204.953)
+    Merge Left Join  (cost=64540.15..74772.28 rows=757565 width=60) (actual time=204.109..204.118 rows=14 loops=1)
+      Merge Cond: (d.d = x.day)
+      Buffers: shared hit=6 read=20354
+      ->  Sort  (cost=59.84..62.34 rows=1000 width=8) (actual time=0.031..0.034 rows=14 loops=1)
+            Sort Key: d.d
+            Sort Method: quicksort  Memory: 25kB
+            ->  Function Scan on generate_series d  (cost=0.02..10.02 rows=1000 width=8) (actual time=0.012..0.014 rows=14 loops=1)
+      ->  Sort  (cost=64480.31..64859.09 rows=151513 width=56) (actual time=204.072..204.074 rows=14 loops=1)
+            Sort Key: x.day
+            Sort Method: quicksort  Memory: 25kB
+            Buffers: shared hit=6 read=20354
+            ->  Subquery Scan on x  (cost=40695.83..46263.31 rows=151513 width=56) (actual time=203.975..204.054 rows=14 loops=1)
+                  Buffers: shared hit=6 read=20354
+                  ->  HashAggregate  (cost=40695.83..44748.18 rows=151513 width=56) (actual time=203.974..204.052 rows=14 loops=1)
+                        Group Key: date_trunc('day'::text, transactions.created_at)
+                        Planned Partitions: 8  Batches: 1  Memory Usage: 793kB
+                        Buffers: shared hit=6 read=20354
+                        ->  Bitmap Heap Scan on transactions  (cost=3905.04..27882.30 rows=151864 width=21) (actual time=21.298..160.742 rows=154007 loops=1)
+                              Recheck Cond: ((created_at >= (CURRENT_DATE - 13)) AND (created_at < (CURRENT_DATE + 1)))
+                              Heap Blocks: exact=19776
+                              Buffers: shared hit=6 read=20354
+                              ->  Bitmap Index Scan on ix_transactions_created_at  (cost=0.00..3867.08 rows=151864 width=0) (actual time=18.872..18.872 rows=154007 loops=1)
+                                    Index Cond: ((created_at >= (CURRENT_DATE - 13)) AND (created_at < (CURRENT_DATE + 1)))
+                                    Buffers: shared hit=6 read=578
+    Planning:
+      Buffers: shared hit=182 read=32
+    Planning Time: 1.786 ms
+    Execution Time: 204.953 ms
+
+### q6_risk_outgoing_24h  median 2.846 ms  (runs: 2.846 2.795 2.720 2.953 3.143 2.729 2.943)
+    Aggregate  (cost=2704.99..2705.00 rows=1 width=32) (actual time=2.864..2.865 rows=1 loops=1)
+      Buffers: shared hit=791
+      ->  Bitmap Heap Scan on transactions  (cost=26.40..2704.97 rows=7 width=6) (actual time=0.421..2.854 rows=10 loops=1)
+            Recheck Cond: (source_account_id = '40384ee7-a34c-41be-a00b-05650cc6a732'::uuid)
+            Filter: (((type)::text = ANY ('{WITHDRAWAL,TRANSFER}'::text[])) AND ((status)::text = 'POSTED'::text) AND (posted_at >= (now() - '24:00:00'::interval)))
+            Rows Removed by Filter: 792
+            Heap Blocks: exact=783
+            Buffers: shared hit=791
+            ->  Bitmap Index Scan on ix_transactions_source  (cost=0.00..26.39 rows=796 width=0) (actual time=0.120..0.120 rows=802 loops=1)
+                  Index Cond: (source_account_id = '40384ee7-a34c-41be-a00b-05650cc6a732'::uuid)
+                  Buffers: shared hit=8
+    Planning:
+      Buffers: shared hit=236
+    Planning Time: 1.883 ms
+    Execution Time: 2.943 ms
+
+### q7_recon_clearing_one_day  median 108.820 ms  (runs: 117.935 112.135 103.678 105.561 108.820 104.967 114.055)
+    Nested Loop  (cost=48424.71..48851.95 rows=3072 width=63) (actual time=106.805..113.643 rows=3143 loops=1)
+      Buffers: shared hit=7460 read=31829
+      ->  Gather Merge  (cost=48424.43..48782.22 rows=3072 width=57) (actual time=106.735..112.343 rows=3143 loops=1)
+            Workers Planned: 2
+            Workers Launched: 2
+            Buffers: shared hit=7460 read=31826
+            ->  Sort  (cost=47424.41..47427.61 rows=1280 width=57) (actual time=102.368..102.417 rows=1048 loops=3)
+                  Sort Key: je.id
+                  Sort Method: quicksort  Memory: 153kB
+                  Buffers: shared hit=7460 read=31826
+                  Worker 0:  Sort Method: quicksort  Memory: 116kB
+                  Worker 1:  Sort Method: quicksort  Memory: 147kB
+                  ->  Nested Loop  (cost=11633.40..47358.35 rows=1280 width=57) (actual time=24.255..101.567 rows=1048 loops=3)
+                        Buffers: shared hit=7444 read=31826
+                        ->  Parallel Bitmap Heap Scan on journal_entries je  (cost=11632.97..38151.95 rows=1280 width=64) (actual time=24.180..86.941 rows=1048 loops=3)
+                              Recheck Cond: (account_id = '00000000-0000-0000-0000-000000000001'::uuid)
+                              Filter: ((posted_at >= '2026-11-20 00:00:00+00'::timestamp with time zone) AND (posted_at < ('2026-11-20 00:00:00+00'::timestamp with time zone + '1 day'::interval)))
+                              Rows Removed by Filter: 92812
+                              Heap Blocks: exact=8440
+                              Buffers: shared read=26696
+                              ->  Bitmap Index Scan on ix_journal_entries_account  (cost=0.00..11632.20 rows=276237 width=0) (actual time=24.849..24.849 rows=281579 loops=1)
+                                    Index Cond: (account_id = '00000000-0000-0000-0000-000000000001'::uuid)
+                                    Buffers: shared read=2494
+                        ->  Index Scan using transactions_pkey on transactions t  (cost=0.42..7.19 rows=1 width=25) (actual time=0.013..0.013 rows=1 loops=3143)
+                              Index Cond: (id = je.transaction_id)
+                              Buffers: shared hit=7444 read=5130
+      ->  Materialize  (cost=0.28..8.30 rows=1 width=22) (actual time=0.000..0.000 rows=1 loops=3143)
+            Buffers: shared read=3
+            ->  Index Scan using uq_accounts_id_currency on accounts a  (cost=0.28..8.29 rows=1 width=22) (actual time=0.053..0.053 rows=1 loops=1)
+                  Index Cond: (id = '00000000-0000-0000-0000-000000000001'::uuid)
+                  Buffers: shared read=3
+    Planning:
+      Buffers: shared hit=431 read=42
+    Planning Time: 3.893 ms
+    Execution Time: 114.055 ms
+
+### q8_outbox_claim_batch  median 1.567 ms  (runs: 1.631 1.525 1.469 1.883 2.072 1.557 1.567)
+    Limit  (cost=2079.82..2080.44 rows=50 width=112) (actual time=1.383..1.422 rows=50 loops=1)
+      Buffers: shared hit=587
+      ->  LockRows  (cost=2079.82..2087.17 rows=588 width=112) (actual time=1.383..1.418 rows=50 loops=1)
+            Buffers: shared hit=587
+            ->  Sort  (cost=2079.82..2081.29 rows=588 width=112) (actual time=1.349..1.352 rows=50 loops=1)
+                  Sort Key: created_at
+                  Sort Method: quicksort  Memory: 89kB
+                  Buffers: shared hit=487
+                  ->  Bitmap Heap Scan on outbox_events  (cost=24.83..2060.28 rows=588 width=112) (actual time=0.155..1.066 rows=483 loops=1)
+                        Recheck Cond: ((next_attempt_at <= now()) AND (published_at IS NULL))
+                        Heap Blocks: exact=480
+                        Buffers: shared hit=484
+                        ->  Bitmap Index Scan on ix_outbox_pending  (cost=0.00..24.69 rows=588 width=0) (actual time=0.102..0.103 rows=483 loops=1)
+                              Index Cond: (next_attempt_at <= now())
+                              Buffers: shared hit=4
+    Planning:
+      Buffers: shared hit=124
+    Planning Time: 0.945 ms
+    Execution Time: 1.567 ms
+

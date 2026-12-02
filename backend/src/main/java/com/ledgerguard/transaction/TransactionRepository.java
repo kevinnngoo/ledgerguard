@@ -7,7 +7,9 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.RowMapper;
@@ -118,56 +120,66 @@ public class TransactionRepository {
 
     public PageResponse<TransactionRecord> page(Filter f, int page, int size) {
         List<String> conditions = new ArrayList<>();
+        Map<String, Object> params = new HashMap<>();
         if (f.status() != null) {
             conditions.add("status = :status");
+            params.put("status", f.status().name());
         }
         if (f.type() != null) {
             conditions.add("type = :type");
-        }
-        if (f.accountId() != null) {
-            conditions.add("(source_account_id = :account OR destination_account_id = :account)");
+            params.put("type", f.type().name());
         }
         if (f.from() != null) {
             conditions.add("created_at >= :from");
+            params.put("from", f.from().atOffset(ZoneOffset.UTC));
         }
         if (f.to() != null) {
             conditions.add("created_at < :to");
+            params.put("to", f.to().atOffset(ZoneOffset.UTC));
         }
         if (f.reference() != null && !f.reference().isBlank()) {
             conditions.add("reference = :reference");
+            params.put("reference", f.reference().trim());
         }
-        String where = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
-        var count = jdbc.sql("SELECT count(*) FROM transactions" + where);
-        var select = jdbc.sql("SELECT * FROM transactions" + where + " ORDER BY created_at DESC, reference DESC LIMIT :limit OFFSET :offset");
-        if (f.status() != null) {
-            count = count.param("status", f.status().name());
-            select = select.param("status", f.status().name());
+        String order = " ORDER BY created_at DESC, reference DESC";
+        String countSql;
+        String selectSql;
+        if (f.accountId() == null) {
+            String where = where(conditions);
+            countSql = "SELECT count(*) FROM transactions" + where;
+            selectSql = "SELECT * FROM transactions" + where + order + " LIMIT :limit OFFSET :offset";
+        } else {
+            // "source = X OR destination = X" made PostgreSQL walk the whole created_at index looking for
+            // matches (1.2 s on 1M rows for an account with no history). Two branches, each served by its
+            // own (account, created_at) index, avoid that. They never overlap: ck_tx_distinct_accounts
+            // forbids source = destination, so UNION ALL returns no duplicates.
+            params.put("account", f.accountId());
+            String asSource = where(with(conditions, "source_account_id = :account"));
+            String asDestination = where(with(conditions, "destination_account_id = :account"));
+            countSql = "SELECT (SELECT count(*) FROM transactions" + asSource + ")"
+                    + " + (SELECT count(*) FROM transactions" + asDestination + ")";
+            selectSql = "SELECT * FROM ("
+                    + "(SELECT * FROM transactions" + asSource + order + " LIMIT :branchLimit)"
+                    + " UNION ALL "
+                    + "(SELECT * FROM transactions" + asDestination + order + " LIMIT :branchLimit)"
+                    + ") t" + order + " LIMIT :limit OFFSET :offset";
         }
-        if (f.type() != null) {
-            count = count.param("type", f.type().name());
-            select = select.param("type", f.type().name());
-        }
-        if (f.accountId() != null) {
-            count = count.param("account", f.accountId());
-            select = select.param("account", f.accountId());
-        }
-        if (f.from() != null) {
-            OffsetDateTime from = f.from().atOffset(ZoneOffset.UTC);
-            count = count.param("from", from);
-            select = select.param("from", from);
-        }
-        if (f.to() != null) {
-            OffsetDateTime to = f.to().atOffset(ZoneOffset.UTC);
-            count = count.param("to", to);
-            select = select.param("to", to);
-        }
-        if (f.reference() != null && !f.reference().isBlank()) {
-            count = count.param("reference", f.reference().trim());
-            select = select.param("reference", f.reference().trim());
-        }
-        long total = count.query(Long.class).single();
-        List<TransactionRecord> items = select.param("limit", size).param("offset", (long) page * size)
-                .query(MAPPER).list();
+        long total = jdbc.sql(countSql).params(params).query(Long.class).single();
+        Map<String, Object> pageParams = new HashMap<>(params);
+        pageParams.put("limit", size);
+        pageParams.put("offset", (long) page * size);
+        pageParams.put("branchLimit", (long) page * size + size);
+        List<TransactionRecord> items = jdbc.sql(selectSql).params(pageParams).query(MAPPER).list();
         return PageResponse.of(items, page, size, total);
+    }
+
+    private static String where(List<String> conditions) {
+        return conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
+    }
+
+    private static List<String> with(List<String> conditions, String extra) {
+        List<String> all = new ArrayList<>(conditions);
+        all.add(extra);
+        return all;
     }
 }

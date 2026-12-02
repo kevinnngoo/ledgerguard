@@ -69,13 +69,21 @@ public class ReportController {
                 .single();
 
         List<DailyVolume> daily = jdbc.sql("""
+                        -- Aggregate the window once, then attach it to the 14 days. The previous
+                        -- per-day range join was mis-estimated badly enough to trigger JIT
+                        -- compilation (~210 ms) on 1M rows; see docs/case-studies.md section 5.
                         SELECT d::date AS day,
-                               count(t.id) FILTER (WHERE t.status IN ('POSTED', 'REVERSED')) AS posted,
-                               count(t.id) FILTER (WHERE t.status = 'REJECTED') AS rejected,
-                               COALESCE(SUM(t.amount) FILTER (WHERE t.status IN ('POSTED', 'REVERSED')), 0) AS value
+                               COALESCE(x.posted, 0) AS posted,
+                               COALESCE(x.rejected, 0) AS rejected,
+                               COALESCE(x.value, 0) AS value
                           FROM generate_series(current_date - 13, current_date, interval '1 day') AS d
-                          LEFT JOIN transactions t ON t.created_at >= d AND t.created_at < d + interval '1 day'
-                         GROUP BY d
+                          LEFT JOIN (SELECT date_trunc('day', created_at) AS day,
+                                            count(*) FILTER (WHERE status IN ('POSTED', 'REVERSED')) AS posted,
+                                            count(*) FILTER (WHERE status = 'REJECTED') AS rejected,
+                                            SUM(amount) FILTER (WHERE status IN ('POSTED', 'REVERSED')) AS value
+                                       FROM transactions
+                                      WHERE created_at >= current_date - 13 AND created_at < current_date + 1
+                                      GROUP BY 1) x ON x.day = d
                          ORDER BY d
                         """)
                 .query((rs, n) -> new DailyVolume(rs.getObject("day", LocalDate.class), rs.getLong("posted"),

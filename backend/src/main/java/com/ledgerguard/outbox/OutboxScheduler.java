@@ -21,7 +21,7 @@ public class OutboxScheduler {
     @Scheduled(fixedDelayString = "${ledgerguard.outbox.poll-interval-ms:1000}")
     public void run() {
         try {
-            publisher.publishPending();
+            publisher.drain();
         } catch (RuntimeException e) {
             // Never let a publisher failure affect financial posting; just log and try next tick.
             log.error("Outbox publishing run failed", e);

@@ -4,6 +4,7 @@ import com.ledgerguard.common.LedgerGuardProperties;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -55,6 +56,28 @@ public class OutboxPublisher {
         return publish(null);
     }
 
+    /**
+     * Publishes batch after batch while each one comes back full and without failures, up to the
+     * configured limit. One batch per poll capped delivery at about batch-size events per second
+     * (50/s), below the 100 transfers/s the k6 load test offers, so the backlog grew without bound
+     * (past 10,000 events in a local run; see docs/performance.md).
+     * Each batch is still its own short transaction with SKIP LOCKED, so other publishers can share
+     * the work. A failing broker stops the loop at once, leaving backoff to pace the retries.
+     */
+    public PublishReport drain() {
+        int ok = 0;
+        int failures = 0;
+        for (int i = 0; i < config.batchesPerRun(); i++) {
+            PublishReport batch = publish(null);
+            ok += batch.published();
+            failures += batch.failed();
+            if (batch.failed() > 0 || batch.published() < config.batchSize()) {
+                break;
+            }
+        }
+        return new PublishReport(ok, failures);
+    }
+
     /** Publishes only one aggregate's eligible events (used by the Simulation Lab for a deterministic demo). */
     public PublishReport publishPendingFor(UUID aggregateId) {
         return publish(aggregateId);
@@ -83,15 +106,12 @@ public class OutboxPublisher {
                             rs.getString("payload"),
                             rs.getInt("attempts")))
                     .list();
-            int ok = 0;
+            List<UUID> delivered = new ArrayList<>();
             int failures = 0;
             for (OutboxEvent event : batch) {
                 try {
                     publisher.publish(event);
-                    jdbc.sql("UPDATE outbox_events SET published_at = now(), attempts = attempts + 1, last_error = NULL WHERE id = :id")
-                            .param("id", event.id())
-                            .update();
-                    ok++;
+                    delivered.add(event.id());
                 } catch (RuntimeException e) {
                     long backoff = Math.min(config.maxBackoffSeconds(), 1L << Math.min(event.attempts(), 20));
                     jdbc.sql("""
@@ -110,6 +130,15 @@ public class OutboxPublisher {
                             event.id(), event.attempts() + 1, backoff, e.getMessage());
                 }
             }
+            // One statement for the whole delivered batch instead of one UPDATE per event. The rows are
+            // still locked by this transaction (FOR UPDATE SKIP LOCKED), so no other publisher can touch them.
+            if (!delivered.isEmpty()) {
+                jdbc.sql("UPDATE outbox_events SET published_at = now(), attempts = attempts + 1, last_error = NULL"
+                                + " WHERE id = ANY(CAST(:ids AS uuid[]))")
+                        .param("ids", delivered.stream().map(UUID::toString).toArray(String[]::new))
+                        .update();
+            }
+            int ok = delivered.size();
             published.increment(ok);
             failed.increment(failures);
             return new PublishReport(ok, failures);

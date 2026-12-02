@@ -78,6 +78,52 @@ class OutboxIntegrationTest extends IntegrationTestBase {
         assertThat(broker.duplicatesIgnored()).isEqualTo(ignoredBefore + 1);
     }
 
+    @Test
+    void oneSchedulerRunDrainsABacklogLargerThanOneBatch() {
+        drain();
+        UUID aggregate = UUID.randomUUID();
+        insertPending(aggregate, 130);   // batch size is 50
+
+        OutboxPublisher.PublishReport report = publisher.drain();
+
+        assertThat(report.published()).isGreaterThanOrEqualTo(130);
+        assertThat(pendingFor(aggregate)).isZero();
+    }
+
+    @Test
+    void drainStopsAfterTheFirstFailingBatchSoBackoffPacesRetries() {
+        drain();
+        UUID aggregate = UUID.randomUUID();
+        insertPending(aggregate, 130);
+        broker.setAvailable(false);
+
+        OutboxPublisher.PublishReport report = publisher.drain();
+
+        assertThat(report.published()).isZero();
+        assertThat(report.failed()).isEqualTo(50);
+        assertThat(jdbc.sql("SELECT count(*) FROM outbox_events WHERE aggregate_id = :a AND attempts = 0")
+                .param("a", aggregate).query(Long.class).single()).isEqualTo(80);
+
+        broker.setAvailable(true);
+        jdbc.sql("UPDATE outbox_events SET next_attempt_at = now() WHERE aggregate_id = :a").param("a", aggregate).update();
+        publisher.drain();
+        assertThat(pendingFor(aggregate)).isZero();
+    }
+
+    private void insertPending(UUID aggregate, int count) {
+        jdbc.sql("""
+                        INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, created_at)
+                        SELECT gen_random_uuid(), 'Test', :a, 'BacklogTest', '{}'::jsonb, now() - interval '1 hour' + g * interval '1 ms'
+                          FROM generate_series(1, :n) g
+                        """)
+                .param("a", aggregate).param("n", count).update();
+    }
+
+    private long pendingFor(UUID aggregate) {
+        return jdbc.sql("SELECT count(*) FROM outbox_events WHERE aggregate_id = :a AND published_at IS NULL")
+                .param("a", aggregate).query(Long.class).single();
+    }
+
     private UUID deposit(String name) {
         AccountView account = newAccount(name);
         OperationResult result = transactionService.deposit(

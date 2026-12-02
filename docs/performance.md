@@ -67,8 +67,38 @@ It matches the query exactly, so the index range contains only the 18 qualifying
 ## What is still slow, and why that is acceptable for now
 - **Dashboard counts, 172 ms.** A full scan on every overview page load. Fine for a demo; at scale, maintain counters in the posting transaction or refresh a materialized view.
 - **Integrity check, 1.46 s at 1.9M entries.** It deliberately re-reads the whole ledger in one snapshot, so it should run as a scheduled job, not on a hot path. An incremental variant could check only entries since the last verified id.
-- **Account transactions, 8.4 ms.** `source OR destination` becomes a BitmapOr plus a sort of ~2,000 rows. A `UNION ALL` of two index-ordered scans with a `LIMIT` would avoid sorting everything.
+- ~~**Account transactions, 8.4 ms.**~~ Fixed with a `UNION ALL` rewrite; see the next section.
 - **Pagination counts** (`count(*)` for `totalItems`) grow with the table. Keyset pagination would remove them.
+
+## Case study: account transactions and the 14-day report
+
+**Measured on 2026-11-30, in a separate local study,** not in the cloud container above. Raw output: [dataset](perf/local-2026-11-30/dataset.txt), [before](perf/local-2026-11-30/explain-before.txt), [after](perf/local-2026-11-30/explain-after.txt). Those files also contain queries from a reconciliation prototype that was not merged; only the rows below apply to this codebase.
+
+- **Environment:** a disposable `postgres:16-alpine` container (16.16, default settings) on Docker Desktop with WSL2. The host was a Ryzen 7 3700X with 32 GB of RAM.
+- **Dataset:** 1,001,000 transactions and 1,961,908 entries over 90 days.
+- **Method:** median of 7 `EXPLAIN (ANALYZE, BUFFERS)` runs after a warm-up and `VACUUM ANALYZE`.
+
+| Query | Before | After | Change |
+| --- | --- | --- | --- |
+| Transactions of an account with **no** history (`GET /transactions?accountId=`) | 1,210 ms | **0.28 ms** | rewrite |
+| Transactions of an active account (same endpoint) | 11.1 ms | **0.54 ms** | rewrite |
+| 14-day volume report (`GET /reports/overview`) | 475 ms | **88 ms** | rewrite + covering index (`V5`) |
+
+1. **`source = X OR destination = X … ORDER BY created_at DESC LIMIT 20`.** The planner walked `ix_transactions_created_at` from the newest row, filtering each one and hoping to find 20 matches early (the plan in `perf/plans/account_transactions__V1_indexes.txt` above shows the same thing). For an account with no history it read the whole index: 1.2 s.
+   - The fix in `TransactionRepository.page` is a `UNION ALL` of two branches. Each branch uses its own `(account, created_at)` index and is limited to `offset + size` rows.
+   - The branches never overlap, because `ck_tx_distinct_accounts` forbids source = destination.
+2. **14-day report.** The per-day range join was estimated at 111 million rows. That pushed its cost past PostgreSQL's JIT threshold, and **213 ms of the 475 ms was JIT compilation**.
+   - Aggregating the window once, then joining it to the calendar, removed the JIT time.
+   - `V5__report_covering_index.sql` then makes `ix_transactions_created_at` cover `status` and `amount`, which allows an index-only scan with 0 heap fetches.
+
+**Verification:** `QueryRewriteIntegrationTest` checks that the rewrite returns the same rows as before:
+- both directions;
+- order across pages;
+- status filters;
+- an empty account;
+- today's report counts.
+
+**Trade-off:** the `created_at` index is wider, so every insert costs slightly more. That cost was not measured separately.
 
 ---
 
@@ -135,3 +165,21 @@ The first run reported 24 executions for 20 idempotency keys. LedgerGuard was no
 - Switching to `exec.vu.iterationInScenario` gave exactly 20 executions and 980 replays.
 
 The service-level evidence agrees: `IdempotencyIntegrationTest` (100 concurrent duplicates produce 1 execution) and `scripts/verify-db-concurrency.sh`.
+
+## Finding: outbox delivery could not keep up
+
+**Problem.** The outbox publisher sent one 50-event batch per 1 s poll, so it delivered at most ~50 events/s. The transfer scenario above offers 100 postings/s.
+
+**Measured, locally on 2026-11-30.** Under k6 load at 105–150 postings/s on the Ryzen host above, the `ledgerguard_outbox_backlog` gauge peaked at **10,673** pending events. Postings were never affected; the events just waited.
+
+**Fix.**
+- `OutboxPublisher.drain()` publishes batch after batch while they come back full, up to `max-batches-per-run` (20) per poll. It stops at the first failure, so backoff still paces retries during a broker outage.
+- Each delivered batch is marked published with one `UPDATE … WHERE id = ANY(…)` instead of one statement per event.
+
+**After the drain loop**, under the same local transfer and deposit loads, the backlog peaked at **100**.
+- The cost: throughput fell from 127.2 to 104 req/s for transfers and from 113.9 to 88.4 req/s for deposits. Publishing now competes for the same CPU and database instead of being postponed.
+- The batched `UPDATE` came later. Its effect on throughput has **not been measured yet**, and neither change has been run through the CI load test.
+
+**Verification:** `OutboxIntegrationTest` covers both behaviours.
+- A 130-event backlog drains in one run.
+- A broker outage stops the run after the first batch: 50 failures, the other 80 untouched, then full recovery.

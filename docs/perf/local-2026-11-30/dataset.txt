@@ -1,0 +1,33 @@
+ setval  
+---------
+ 1010999
+(1 row)
+
+--- invariant checks (all must be 0 / true) ---
+ unbalanced_transactions 
+-------------------------
+                       0
+(1 row)
+
+ posted_without_entries 
+------------------------
+                      0
+(1 row)
+
+ negative_balances 
+-------------------
+                 0
+(1 row)
+
+ debits_equal_credits 
+----------------------
+ t
+(1 row)
+
+--- dataset size ---
+ accounts | transactions | journal_entries | outbox_events | pending_outbox | clearing_entries | database_size 
+----------+--------------+-----------------+---------------+----------------+------------------+---------------
+     1001 |      1001000 |         1961908 |        979954 |            483 |           281579 | 1008 MB
+(1 row)
+
+generation took 338 s

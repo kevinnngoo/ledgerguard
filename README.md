@@ -133,7 +133,8 @@ docker run --rm --network host -v "$PWD/load-tests:/scripts" -e LEDGERGUARD_DEMO
 | `DatabaseConstraintIntegrationTest` | Unbalanced journal rejected at COMMIT; entries and audit append-only; negative balances and illegal status changes blocked |
 | `ReversalIntegrationTest` | Compensating entries; reversal at most once (also under 10-way concurrency); separation of duties |
 | `SecurityIntegrationTest` | 401/403 per role, Problem Details, correlation IDs, validation errors |
-| `OutboxIntegrationTest` | Broker outage does not affect posting; events recover; duplicates ignored |
+| `OutboxIntegrationTest` | Broker outage does not affect posting; events recover; duplicates ignored; a backlog larger than one batch drains in one run |
+| `QueryRewriteIntegrationTest` | The `UNION ALL` account filter and the 14-day report return the same results as the original queries |
 | `IntegrityIntegrationTest` | Projection drift detected and rebuilt from the ledger |
 | `SimulationIntegrationTest` | Simulation Lab scenarios end-to-end over HTTP |
 | `ReconciliationIntegrationTest` + matcher/parser unit tests | Every planted discrepancy found, ledger untouched, workflow rules, DB trigger, RBAC |

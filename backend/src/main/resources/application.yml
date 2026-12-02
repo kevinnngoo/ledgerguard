@@ -72,3 +72,5 @@ ledgerguard:
     poll-interval-ms: 1000
     batch-size: 50
     max-backoff-seconds: 60
+    # Up to batch-size x this many events per poll while the backlog is non-empty (50 x 20 = 1,000).
+    max-batches-per-run: 20
