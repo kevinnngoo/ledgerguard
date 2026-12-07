@@ -36,6 +36,8 @@ Use this to explain the project in your own words. Before any interview: run the
 
 **How do corrections work?** Never by editing. Entries are append-only (a trigger enforces it). A reversal is a new transaction with every entry flipped, linked to the original, and a unique constraint allows only one. The person who initiated a transaction can't reverse it (separation of duties).
 
+**How does the approval queue work?** Withdrawals and transfers above a configurable threshold that pass every rule are saved as PENDING_APPROVAL with no journal entries, so they have no ledger effect. A second person with the approver role, who can't be the initiator, approves or rejects. Approval is one database transaction: lock the transaction row, confirm it's still pending, lock the balance rows in order, run the funds and limit checks again, then post. Two approvers clicking at once queue on the row lock; the second sees it's no longer pending and gets 409. A test fires 10 concurrent approve/reject calls and asserts exactly one decision. The database also refuses self-approval with a CHECK constraint. I chose not to reserve funds while waiting, so an approval can fail with insufficient funds; a hold would need an available-balance concept.
+
 **Why the transactional outbox?** If you publish to a broker after committing, a crash in between loses the event; if you publish before, a failed commit leaves consumers seeing something that never happened. Writing the event in the same transaction and publishing it later gives at-least-once delivery, so consumers de-duplicate by event id. I don't claim exactly-once.
 
 **How do you know the balances are right?** The ledger is authoritative. Balance projections are updated in the same transaction, and `/ledger/integrity` recomputes every balance from the entries in one REPEATABLE READ snapshot. It also checks that every journal balances, that posted transactions have entries, and that there are no negatives and no duplicate idempotent effects. Every integration test ends by asserting the whole ledger is healthy.
@@ -58,7 +60,7 @@ Each finding becomes an exception that people investigate and resolve with a wri
 
 **Tell me about a time a load test surprised you.** My first k6 run plateaued at about 50 requests/s with multi-second latency. That included plain reads, which take no locks, so contention couldn't be the cause. The common cost per request was authentication: the API is stateless HTTP Basic, so every request re-ran BCrypt, which is deliberately slow. I cached successful credential checks for five minutes, keyed by a SHA-256 hash of the username and password. Wrong passwords always still hit BCrypt. Median transfer latency went from 7.6 s to 3.5 ms, and the runner sustained the full 100 transfers/s plus 100 reads/s with zero errors. The same run also showed my test was wrong: it reported 24 executions for 20 idempotency keys. I traced it to k6's `__ITER` counting across scenarios, fixed the script, and got exactly 20. In production I'd use tokens instead of caching password checks.
 
-**How do you know it works when deployed, not just in unit tests?** CI starts the real Docker Compose stack. A smoke script runs 34 API checks through nginx, and Playwright drives the real UI through account creation, transfers, reversals, every simulation and reconciliation. A manual CI run also does a k6 load test that fails on any technical error or broken invariant.
+**How do you know it works when deployed, not just in unit tests?** CI starts the real Docker Compose stack. A smoke script runs 41 API checks through nginx, and Playwright drives the real UI through account creation, transfers, reversals, every simulation and reconciliation. A manual CI run also does a k6 load test that fails on any technical error or broken invariant.
 
 ## Hard follow-ups to practise
 - Draw the lock waits for three concurrent transfers A→B, B→C, C→A. Can they deadlock with ordered locking?
@@ -66,6 +68,7 @@ Each finding becomes an exception that people investigate and resolve with a wri
 - What happens if two requests use the same key but different users?
 - The REPEATABLE READ integrity check runs while postings continue. Why doesn't it report false mismatches?
 - What's the difference between a business rejection (422, recorded) and a technical failure (rolled back, nothing recorded)?
+- Two approvers approve the same pending transfer at the same moment. Walk through the locks and say what each one gets back.
 - Why does the outbox publisher use `SKIP LOCKED`? What would happen with plain `FOR UPDATE` and two publishers?
 
 ## Honest limitations to volunteer

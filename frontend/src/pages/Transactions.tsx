@@ -9,20 +9,22 @@ import { useLoad } from '../useLoad'
 export function Transactions() {
   const { hasRole } = useAuth()
   const [page, setPage] = useState(0)
-  const [status, setStatus] = useState('')
+  // The overview links here with ?status=PENDING_APPROVAL to open the approval queue.
+  const [status, setStatus] = useState(() => new URLSearchParams(window.location.search).get('status') ?? '')
   const [type, setType] = useState('')
   const [reference, setReference] = useState('')
   const list = useLoad(() => api.transactions({ page, status, type, reference, size: 25 }), [page, status, type, reference])
 
   return (
     <>
-      <PageHeader title="Transactions" description="Rejected transactions are recorded with their reason and have no journal entries. Reversals are new transactions; the original is never edited." />
+      <PageHeader title="Transactions" description="Rejected transactions are recorded with their reason and have no journal entries. Withdrawals and transfers above the review threshold wait for an approver and post only when approved. Reversals are new transactions; the original is never edited." />
       {hasRole('OPERATOR') && <SubmitTransaction onDone={list.reload} />}
       <Card>
         <div className="mb-3 flex flex-wrap gap-3">
           <input className={`${inputClass} max-w-[12rem]`} placeholder="Reference (TX-…)" value={reference} onChange={(e) => { setPage(0); setReference(e.target.value) }} aria-label="Reference" />
           <select className={`${inputClass} max-w-[10rem]`} value={status} onChange={(e) => { setPage(0); setStatus(e.target.value) }} aria-label="Status">
             <option value="">All statuses</option>
+            <option value="PENDING_APPROVAL">PENDING_APPROVAL (approval queue)</option>
             <option>POSTED</option>
             <option>REJECTED</option>
             <option>REVERSED</option>
@@ -159,6 +161,9 @@ function SubmitTransaction({ onDone }: { onDone: () => void }) {
             </Link>{' '}
             {money(result.data.amount)} {result.replayed && <Badge tone="amber">replayed</Badge>}
             {result.data.rejectionReason && <div className="mt-1 text-rose-300">{result.data.rejectionReason}</div>}
+            {result.data.status === 'PENDING_APPROVAL' && (
+              <div className="mt-1 text-slate-300">Above the review threshold: nothing is posted until another user with the approver role approves it.</div>
+            )}
           </div>
         )}
       </div>

@@ -39,6 +39,7 @@ public class ReportController {
             long postedTransactions,
             long rejectedTransactions,
             long reversedTransactions,
+            long pendingApprovalTransactions,
             @JsonFormat(shape = JsonFormat.Shape.STRING) BigDecimal postedValue,
             long pendingOutboxEvents,
             List<DailyVolume> last14Days,
@@ -56,16 +57,17 @@ public class ReportController {
                 .query((rs, n) -> new Counts(rs.getLong("customer"), rs.getLong("simulation")))
                 .single();
 
-        record TxCounts(long posted, long rejected, long reversed, BigDecimal value) {}
+        record TxCounts(long posted, long rejected, long reversed, long pending, BigDecimal value) {}
         TxCounts tx = jdbc.sql("""
                         SELECT count(*) FILTER (WHERE status = 'POSTED') AS posted,
                                count(*) FILTER (WHERE status = 'REJECTED') AS rejected,
                                count(*) FILTER (WHERE status = 'REVERSED') AS reversed,
+                               count(*) FILTER (WHERE status = 'PENDING_APPROVAL') AS pending,
                                COALESCE(SUM(amount) FILTER (WHERE status IN ('POSTED', 'REVERSED') AND type <> 'REVERSAL'), 0) AS value
                           FROM transactions
                         """)
                 .query((rs, n) -> new TxCounts(rs.getLong("posted"), rs.getLong("rejected"), rs.getLong("reversed"),
-                        rs.getBigDecimal("value")))
+                        rs.getLong("pending"), rs.getBigDecimal("value")))
                 .single();
 
         List<DailyVolume> daily = jdbc.sql("""
@@ -94,6 +96,6 @@ public class ReportController {
                 new TransactionRepository.Filter(null, null, null, null, null, null), 0, 10).items();
 
         return new Overview(accounts.customer(), accounts.simulation(), tx.posted(), tx.rejected(), tx.reversed(),
-                tx.value(), outbox.pendingCount(), daily, recent);
+                tx.pending(), tx.value(), outbox.pendingCount(), daily, recent);
     }
 }

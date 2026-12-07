@@ -1,7 +1,7 @@
 // Typed client for the LedgerGuard REST API. Credentials live only in memory (never in storage).
 
 export type AccountStatus = 'ACTIVE' | 'FROZEN' | 'CLOSED'
-export type TxStatus = 'POSTED' | 'REJECTED' | 'REVERSED'
+export type TxStatus = 'PENDING_APPROVAL' | 'POSTED' | 'REJECTED' | 'REVERSED'
 export type TxType = 'DEPOSIT' | 'WITHDRAWAL' | 'TRANSFER' | 'REVERSAL'
 export type Direction = 'DEBIT' | 'CREDIT'
 
@@ -66,6 +66,9 @@ export interface TransactionRecord {
   correlationId: string | null
   createdAt: string
   postedAt: string | null
+  decidedBy: string | null
+  decidedAt: string | null
+  decisionNote: string | null
 }
 
 export interface TransactionResponse extends TransactionRecord {
@@ -85,6 +88,7 @@ export interface Overview {
   postedTransactions: number
   rejectedTransactions: number
   reversedTransactions: number
+  pendingApprovalTransactions: number
   postedValue: string
   pendingOutboxEvents: number
   last14Days: { day: string; posted: number; rejected: number; postedValue: string }[]
@@ -292,6 +296,10 @@ export const api = {
     request<TransactionResponse>('POST', '/api/v1/transactions/transfers', body, { 'Idempotency-Key': key }),
   reverse: (key: string, id: string, reason: string) =>
     request<TransactionResponse>('POST', `/api/v1/transactions/${id}/reversals`, { reason }, { 'Idempotency-Key': key }),
+  approve: (key: string, id: string, note: string) =>
+    request<TransactionResponse>('POST', `/api/v1/transactions/${id}/approval`, { note: note || null }, { 'Idempotency-Key': key }),
+  rejectPending: (key: string, id: string, note: string) =>
+    request<TransactionResponse>('POST', `/api/v1/transactions/${id}/rejection`, { note }, { 'Idempotency-Key': key }),
 
   ledgerEntries: (page = 0, accountId?: string) => get<Page<JournalEntry>>('/api/v1/ledger/entries' + query({ page, size: 50, accountId })),
   integrity: () => get<IntegrityReport>('/api/v1/ledger/integrity'),

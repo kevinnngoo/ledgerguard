@@ -14,7 +14,7 @@ LedgerGuard is a simulated, production-inspired double-entry ledger that stays c
 ```
 backend/src/main/java/com/ledgerguard/
   account/ ledger/ transaction/ idempotency/ audit/ outbox/ reconciliation/ security/ simulation/ reporting/ common/
-backend/src/main/resources/db/migration/   Flyway V1-V4 (never edit an applied migration; add V5__...)
+backend/src/main/resources/db/migration/   Flyway V1-V6 (never edit an applied migration; add V7__...)
 backend/src/test/java/com/ledgerguard/integration/   Testcontainers tests (extend IntegrationTestBase)
 frontend/src/  api.ts, auth.tsx, format.ts, useLoad.ts, components/, pages/
 scripts/verify-db-concurrency.sh   SQL-level proof, runs in CI
@@ -64,7 +64,7 @@ gh workflow run ci.yml        # manual run: also k6 load test + screenshots prin
 ```
 
 ## Current milestone
-Phases 1–5 and 8 done. Next: manual-approval queue, clearing-account hotspot, token auth. See ROADMAP.md and HANDOFF.md.
+Phases 1–5 and 8 done, plus the phase 6 manual-approval queue (V6). Next: clearing-account hotspot, token auth. See ROADMAP.md and HANDOFF.md.
 
 ## Working agreements
 - Do not report planned work as done. Do not fabricate test or benchmark results.

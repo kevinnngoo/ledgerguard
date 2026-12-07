@@ -59,6 +59,9 @@ ledgerguard:
     max-transaction-amount: 1000000.00
     # Rolling 24h outgoing ceiling per account (withdrawals + outgoing transfers).
     max-daily-outgoing: 2500000.00
+    # Withdrawals and transfers ABOVE this amount wait as PENDING_APPROVAL until an approver who did
+    # not initiate them approves (posted then, under the usual locks and funds check) or rejects them.
+    manual-review-threshold: ${LEDGERGUARD_MANUAL_REVIEW_THRESHOLD:10000.00}
   security:
     # Shared password for the five demo users. Required: no default is committed.
     demo-password: ${LEDGERGUARD_DEMO_PASSWORD}

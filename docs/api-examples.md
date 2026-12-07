@@ -55,6 +55,25 @@ curl -s -u approver:$PW -H 'Content-Type: application/json' -H "Idempotency-Key:
   -d '{"reason":"customer dispute"}' $LG/api/v1/transactions/$TX_ID/reversals
 ```
 
+## Manual approval (APPROVER; must not be the initiator)
+
+```bash
+# Above the review threshold (default 10,000.00) -> HTTP 202, status PENDING_APPROVAL, no entries yet
+curl -s -u operator:$PW -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
+  -d "{\"accountId\":\"$ACC_A\",\"amount\":\"15000.00\"}" $LG/api/v1/transactions/withdrawals
+
+# The queue
+curl -s -u approver:$PW "$LG/api/v1/transactions?status=PENDING_APPROVAL"
+
+# Approve -> HTTP 200 POSTED (or 422 REJECTED if funds or limits no longer allow it)
+curl -s -u approver:$PW -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"note":"confirmed with the customer"}' $LG/api/v1/transactions/$TX_ID/approval
+
+# Or reject (note required) -> HTTP 200 REJECTED, rejectionCode REJECTED_BY_APPROVER
+curl -s -u approver:$PW -H 'Content-Type: application/json' -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"note":"customer did not confirm"}' $LG/api/v1/transactions/$TX_ID/rejection
+```
+
 ## Queries
 
 ```bash

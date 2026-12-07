@@ -35,6 +35,9 @@ public final class TransactionDtos {
 
     public record ReversalRequest(@NotBlank @Size(max = 255) String reason) {}
 
+    /** Approver's note. Optional when approving, required when rejecting. */
+    public record DecisionRequest(@Size(max = 255) String note) {}
+
     public record TransactionResponse(
             UUID id,
             String reference,
@@ -52,6 +55,9 @@ public final class TransactionDtos {
             String correlationId,
             Instant createdAt,
             Instant postedAt,
+            String decidedBy,
+            Instant decidedAt,
+            String decisionNote,
             boolean balanced,
             List<JournalEntry> entries) {
 
@@ -69,7 +75,7 @@ public final class TransactionDtos {
             return new TransactionResponse(t.id(), t.reference(), t.type(), t.status(), t.amount(), t.currency(),
                     t.sourceAccountId(), t.destinationAccountId(), t.description(), t.rejectionCode(),
                     t.rejectionReason(), t.reversesTransactionId(), t.initiatedBy(), t.correlationId(),
-                    t.createdAt(), t.postedAt(), balanced, entries);
+                    t.createdAt(), t.postedAt(), t.decidedBy(), t.decidedAt(), t.decisionNote(), balanced, entries);
         }
     }
 

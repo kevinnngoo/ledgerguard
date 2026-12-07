@@ -12,7 +12,11 @@ public record LedgerGuardProperties(
         Simulation simulation,
         Outbox outbox) {
 
-    public record Risk(BigDecimal maxTransactionAmount, BigDecimal maxDailyOutgoing) {}
+    /**
+     * @param manualReviewThreshold withdrawals and transfers ABOVE this amount wait for an approver
+     *                              (PENDING_APPROVAL). Null disables manual review.
+     */
+    public record Risk(BigDecimal maxTransactionAmount, BigDecimal maxDailyOutgoing, BigDecimal manualReviewThreshold) {}
 
     public record Security(String demoPassword, List<String> corsAllowedOrigins) {
         public List<String> allowedOrigins() {

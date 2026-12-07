@@ -51,7 +51,7 @@ export function Badge({ tone = 'slate', children }: { tone?: keyof typeof tones;
 }
 
 export function StatusBadge({ status }: { status: string }) {
-  const tone = ({ POSTED: 'green', ACTIVE: 'green', REJECTED: 'red', CLOSED: 'slate', REVERSED: 'amber', FROZEN: 'amber' } as Record<string, keyof typeof tones>)[status] ?? 'slate'
+  const tone = ({ POSTED: 'green', ACTIVE: 'green', REJECTED: 'red', CLOSED: 'slate', REVERSED: 'amber', FROZEN: 'amber', PENDING_APPROVAL: 'teal' } as Record<string, keyof typeof tones>)[status] ?? 'slate'
   return <Badge tone={tone}>{status}</Badge>
 }
 

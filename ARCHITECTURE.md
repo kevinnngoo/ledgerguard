@@ -85,10 +85,11 @@ erDiagram
         uuid id PK
         varchar reference UK
         varchar type
-        varchar status "POSTED | REJECTED | REVERSED"
+        varchar status "PENDING_APPROVAL | POSTED | REJECTED | REVERSED"
         numeric amount "CHECK > 0"
         uuid reverses_transaction_id UK
         varchar initiated_by
+        varchar decided_by "CHECK <> initiated_by"
     }
     journal_entries {
         bigint id PK
@@ -124,7 +125,9 @@ Also: `audit_events` (append-only), `outbox_events` (with a partial index on unp
 | 9 | No partial transfer | one DB transaction per operation | atomic commit + deferred balance trigger |
 | 10 | No duplicate idempotent effect | idempotency claim in same transaction | `UNIQUE (client_id, idempotency_key)` |
 | — | One reversal per transaction | row lock on the original | `UNIQUE (reverses_transaction_id)` |
-| — | Only POSTED → REVERSED transitions | service checks | `trg_transactions_guard_update` |
+| — | Only POSTED → REVERSED, PENDING_APPROVAL → POSTED and PENDING_APPROVAL → REJECTED transitions | service checks | `trg_transactions_guard_update` (V6) |
+| — | Nobody decides a transaction they initiated | `TransactionService.lockPendingForDecision` | `CHECK (decided_by <> initiated_by)` |
+| — | A pending transaction has no ledger effect | entries written only at approval | `CHECK ((status IN ('POSTED','REVERSED')) = (posted_at IS NOT NULL))` + integrity check |
 
 `GET /api/v1/ledger/integrity` re-verifies 1, 7, 8, 9 and 10 from the ledger in one REPEATABLE READ snapshot.
 
@@ -234,13 +237,31 @@ flowchart LR
 
 **No automatic fixes.** Reconciliation writes only its own tables. Closing an exception requires a note. `RESOLVED` and `DISMISSED` are terminal, a state also enforced by a trigger. Exception rows are locked during an update, and every change is audited. Correcting the books is an ordinary authorized transaction or reversal.
 
+## Manual-approval queue
+
+```mermaid
+stateDiagram-v2
+    [*] --> REJECTED: a rule fails
+    [*] --> POSTED: rules pass, amount <= threshold
+    [*] --> PENDING_APPROVAL: rules pass, withdrawal/transfer > threshold
+    PENDING_APPROVAL --> POSTED: approver approves, rules pass again
+    PENDING_APPROVAL --> REJECTED: approver rejects (note required), or a rule fails at approval
+    POSTED --> REVERSED: compensating reversal
+```
+
+- **Request (202).** Every rule runs under the balance locks as usual. If all pass and the amount is above `ledgerguard.risk.manual-review-threshold` (default 10,000.00; `LEDGERGUARD_MANUAL_REVIEW_THRESHOLD`), the transaction is committed as `PENDING_APPROVAL` with no journal entries, plus an audit record and a `TransactionPendingApproval` outbox event. Deposits are never held.
+- **Decision.** `POST /transactions/{id}/approval` or `/rejection`, by an APPROVER who is not the initiator, with an `Idempotency-Key`. One database transaction: lock the transaction row (this serializes concurrent decisions), check it is still pending, lock the balance rows in `account_id` order, run the account, limit and funds rules again, then either post the entries and set `POSTED` (200) or set `REJECTED` with the rule's code (422). A rejection by the approver is `REJECTED_BY_APPROVER` (200).
+- **No funds hold.** Nothing is reserved while a transaction waits, so a smaller withdrawal can still spend the money and the approval is then rejected with `INSUFFICIENT_FUNDS`. A hold would need an "available vs ledger balance" split; see ADR 0008.
+- **Idempotency.** Decision requests are idempotent like any mutation, but their idempotency records are not linked to the transaction (`transaction_id` stays NULL): the integrity check counts two records linked to one transaction as a duplicated effect, and a decision does not create a transaction.
+- **Queue.** `GET /transactions?status=PENDING_APPROVAL`, served by the partial index `ix_transactions_pending`. The overview shows the count and links to it.
+
 ## Security model
 
 | Role | Can |
 | --- | --- |
 | VIEWER | Read accounts, transactions, ledger, reports, integrity |
 | OPERATOR | + create accounts, post deposits/withdrawals/transfers, run reconciliations and work exceptions, run simulations |
-| APPROVER | + reverse transactions (never their own: separation of duties) |
+| APPROVER | + reverse transactions and approve or reject pending ones (never their own: separation of duties) |
 | AUDITOR | + read the audit trail |
 | ADMIN | All of the above + freeze/unfreeze/close accounts, rebuild projections, actuator metrics |
 

@@ -22,6 +22,7 @@ import com.ledgerguard.ledger.PostingEngine;
 import com.ledgerguard.ledger.PostingLeg;
 import com.ledgerguard.outbox.OutboxRepository;
 import com.ledgerguard.transaction.RiskEngine.Rejection;
+import com.ledgerguard.transaction.TransactionDtos.DecisionRequest;
 import com.ledgerguard.transaction.TransactionDtos.DepositRequest;
 import com.ledgerguard.transaction.TransactionDtos.OperationResult;
 import com.ledgerguard.transaction.TransactionDtos.ReversalRequest;
@@ -133,9 +134,10 @@ public class TransactionService {
             if (rejection.isPresent()) {
                 return reject(base, rejection.get());
             }
-            return post(base, List.of(
-                    PostingLeg.debit(source.id(), amount),
-                    PostingLeg.credit(Account.CLEARING_ACCOUNT_ID, amount)), locked);
+            if (risk.requiresManualReview(TransactionType.WITHDRAWAL, amount)) {
+                return holdForApproval(base);
+            }
+            return post(base, legsFor(TransactionType.WITHDRAWAL, source.id(), null, amount), locked);
         });
     }
 
@@ -162,9 +164,10 @@ public class TransactionService {
             if (rejection.isPresent()) {
                 return reject(base, rejection.get());
             }
-            return post(base, List.of(
-                    PostingLeg.debit(source.id(), amount),
-                    PostingLeg.credit(destination.id(), amount)), locked);
+            if (risk.requiresManualReview(TransactionType.TRANSFER, amount)) {
+                return holdForApproval(base);
+            }
+            return post(base, legsFor(TransactionType.TRANSFER, source.id(), destination.id(), amount), locked);
         });
     }
 
@@ -228,6 +231,62 @@ public class TransactionService {
         });
     }
 
+    /**
+     * Approves a PENDING_APPROVAL withdrawal or transfer and posts it NOW. Nothing was reserved when
+     * it was requested, so every rule runs again under the balance locks: account status, limits and
+     * funds. If one fails, the transaction becomes REJECTED (422) with that rule's code, and the
+     * approver is recorded as the decider.
+     *
+     * <p>Lock order: the transaction row first (serializes concurrent decisions on it), then the
+     * balance rows in account_id order, the same order as reversals use.
+     */
+    public OperationResult approve(UUID id, DecisionRequest r, String idempotencyKey, String actor) {
+        String note = blankToNull(r.note());
+        String hash = IdempotencyService.fingerprint("APPROVAL", id, note);
+        return execute("APPROVAL", actor, idempotencyKey, hash, false, () -> {
+            TransactionRecord pending = lockPendingForDecision(id, actor);
+            boolean transfer = pending.type() == TransactionType.TRANSFER;
+            UUID sourceId = pending.sourceAccountId();
+            UUID destinationId = pending.destinationAccountId();
+            Map<UUID, LockedBalance> locked = ledger.lockBalances(
+                    List.of(sourceId, transfer ? destinationId : Account.CLEARING_ACCOUNT_ID));
+            Account source = requireAccount(sourceId);
+            BigDecimal available = locked.get(sourceId).balance();
+            Optional<Rejection> rejection = risk.checkAccount(source, "source")
+                    .or(() -> transfer ? risk.checkAccount(requireAccount(destinationId), "destination") : Optional.empty())
+                    .or(() -> risk.checkLimits(pending.amount(), sourceId))
+                    .or(() -> risk.checkFunds(available, pending.amount()));
+            if (rejection.isPresent()) {
+                return decideRejected(pending, actor, rejection.get(), note, true);
+            }
+
+            transactions.markApproved(id, actor, note);
+            posting.post(id, pending.currency(),
+                    legsFor(pending.type(), sourceId, destinationId, pending.amount()), locked, pending.description());
+            TransactionRecord posted = transactions.findById(id).orElseThrow();
+            audit.record(actor, "TRANSACTION_APPROVED", "Transaction", id.toString(),
+                    Maps.of("reference", posted.reference(), "type", posted.type().name(),
+                            "amount", Money.format(posted.amount()), "initiatedBy", posted.initiatedBy(), "note", note));
+            appendPostedEvent(posted);
+            return new Outcome(200, posted);
+        });
+    }
+
+    /** Rejects a PENDING_APPROVAL transaction. A note is required so the decision can be audited. */
+    public OperationResult rejectPending(UUID id, DecisionRequest r, String idempotencyKey, String actor) {
+        String note = blankToNull(r.note());
+        if (note == null) {
+            throw ApiException.badRequest("NOTE_REQUIRED", "Rejecting a pending transaction requires a note");
+        }
+        String hash = IdempotencyService.fingerprint("APPROVAL_REJECTION", id, note);
+        return execute("APPROVAL_REJECTION", actor, idempotencyKey, hash, false, () -> {
+            TransactionRecord pending = lockPendingForDecision(id, actor);
+            Outcome outcome = decideRejected(pending, actor,
+                    new Rejection("REJECTED_BY_APPROVER", "Rejected by approver " + actor), note, false);
+            return new Outcome(200, outcome.tx());
+        });
+    }
+
     // ------------------------------------------------------------------------------------------
     // Queries
     // ------------------------------------------------------------------------------------------
@@ -253,12 +312,23 @@ public class TransactionService {
     // ------------------------------------------------------------------------------------------
 
     private OperationResult execute(TransactionType type, String actor, String key, String hash, Supplier<Outcome> work) {
+        return execute(type.name(), actor, key, hash, true, work);
+    }
+
+    /**
+     * @param createsTransaction true when the operation creates the transaction in its response.
+     *        Only then is the idempotency record linked to it: the integrity check treats two
+     *        records linked to one transaction as a duplicated effect, and an approval or rejection
+     *        decides an existing transaction rather than creating one.
+     */
+    private OperationResult execute(String operation, String actor, String key, String hash, boolean createsTransaction,
+                                    Supplier<Outcome> work) {
         IdempotencyService.validateKey(key);
         Timer.Sample sample = Timer.start(registry);
         String outcomeTag = "error";
         try {
             OperationResult result = runner.inTransaction(() -> {
-                Claim claim = idempotency.claim(actor, key, type.name(), hash);
+                Claim claim = idempotency.claim(actor, key, operation, hash);
                 if (claim instanceof Replay replay) {
                     return new OperationResult(replay.status(), readResponse(replay.body()), true);
                 }
@@ -266,23 +336,28 @@ public class TransactionService {
                 Outcome outcome = work.get();
                 TransactionResponse response = TransactionResponse.of(outcome.tx(),
                         ledger.entriesForTransaction(outcome.tx().id()));
-                idempotency.complete(fresh.recordId(), outcome.status(), writeResponse(response), outcome.tx().id());
+                idempotency.complete(fresh.recordId(), outcome.status(), writeResponse(response),
+                        createsTransaction ? outcome.tx().id() : null);
                 return new OperationResult(outcome.status(), response, false);
             });
             if (result.replayed()) {
                 outcomeTag = "replayed";
             } else {
-                outcomeTag = result.body().status() == TransactionStatus.REJECTED ? "rejected" : "posted";
+                outcomeTag = switch (result.body().status()) {
+                    case REJECTED -> "rejected";
+                    case PENDING_APPROVAL -> "pending";
+                    default -> "posted";
+                };
             }
             return result;
         } finally {
             sample.stop(Timer.builder("ledgerguard.transaction.duration")
-                    .tag("type", type.name())
+                    .tag("type", operation)
                     .tag("outcome", outcomeTag)
                     .publishPercentileHistogram()
                     .register(registry));
             Counter.builder("ledgerguard.transactions")
-                    .tag("type", type.name())
+                    .tag("type", operation)
                     .tag("outcome", outcomeTag)
                     .register(registry)
                     .increment();
@@ -294,10 +369,68 @@ public class TransactionService {
         posting.post(tx.id(), tx.currency(), legs, locked, tx.description());
         audit.record(base.initiatedBy(), "TRANSACTION_POSTED", "Transaction", tx.id().toString(),
                 Maps.of("reference", tx.reference(), "type", tx.type().name(), "amount", Money.format(tx.amount())));
+        appendPostedEvent(tx);
+        return new Outcome(201, tx);
+    }
+
+    private void appendPostedEvent(TransactionRecord tx) {
         outbox.append("Transaction", tx.id(), "TransactionPosted",
                 Maps.of("transactionId", tx.id(), "reference", tx.reference(), "type", tx.type().name(),
                         "amount", Money.format(tx.amount()), "currency", tx.currency()));
-        return new Outcome(201, tx);
+    }
+
+    /** Valid request above the review threshold: committed as PENDING_APPROVAL, nothing posted. */
+    private Outcome holdForApproval(NewTransaction base) {
+        NewTransaction pending = new NewTransaction(base.type(), TransactionStatus.PENDING_APPROVAL, base.amount(),
+                base.currency(), base.sourceAccountId(), base.destinationAccountId(), base.description(), null, null,
+                null, base.initiatedBy());
+        TransactionRecord tx = transactions.insert(pending);
+        audit.record(base.initiatedBy(), "TRANSACTION_PENDING_APPROVAL", "Transaction", tx.id().toString(),
+                Maps.of("reference", tx.reference(), "type", tx.type().name(), "amount", Money.format(tx.amount())));
+        outbox.append("Transaction", tx.id(), "TransactionPendingApproval",
+                Maps.of("transactionId", tx.id(), "reference", tx.reference(), "type", tx.type().name(),
+                        "amount", Money.format(tx.amount()), "currency", tx.currency()));
+        return new Outcome(202, tx);
+    }
+
+    /** Locks the transaction row and checks it can be decided by {@code actor}. */
+    private TransactionRecord lockPendingForDecision(UUID id, String actor) {
+        TransactionRecord tx = transactions.findByIdForUpdate(id)
+                .orElseThrow(() -> ApiException.notFound("Transaction " + id + " not found"));
+        if (tx.status() != TransactionStatus.PENDING_APPROVAL) {
+            throw ApiException.conflict("NOT_PENDING_APPROVAL",
+                    "Transaction " + tx.reference() + " is " + tx.status() + ", not awaiting approval");
+        }
+        if (tx.initiatedBy().equals(actor)) {
+            throw ApiException.forbidden("SEPARATION_OF_DUTIES",
+                    "The user who initiated a transaction cannot approve or reject it");
+        }
+        return tx;
+    }
+
+    private Outcome decideRejected(TransactionRecord pending, String actor, Rejection rejection, String note,
+                                   boolean atApproval) {
+        transactions.markDecidedRejected(pending.id(), actor, rejection.code(), rejection.reason(), note);
+        TransactionRecord tx = transactions.findById(pending.id()).orElseThrow();
+        audit.record(actor, "TRANSACTION_REJECTED", "Transaction", tx.id().toString(),
+                Maps.of("reference", tx.reference(), "code", rejection.code(), "reason", rejection.reason(),
+                        "initiatedBy", tx.initiatedBy(), "note", note, "atApproval", atApproval));
+        outbox.append("Transaction", tx.id(), "TransactionRejected",
+                Maps.of("transactionId", tx.id(), "reference", tx.reference(), "code", rejection.code()));
+        return new Outcome(422, tx);
+    }
+
+    /** Withdrawal: DEBIT customer, CREDIT clearing. Transfer: DEBIT source, CREDIT destination. */
+    private static List<PostingLeg> legsFor(TransactionType type, UUID sourceId, UUID destinationId, BigDecimal amount) {
+        return switch (type) {
+            case WITHDRAWAL -> List.of(PostingLeg.debit(sourceId, amount), PostingLeg.credit(Account.CLEARING_ACCOUNT_ID, amount));
+            case TRANSFER -> List.of(PostingLeg.debit(sourceId, amount), PostingLeg.credit(destinationId, amount));
+            default -> throw new IllegalArgumentException("No outgoing legs for " + type);
+        };
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private Outcome reject(NewTransaction base, Rejection rejection) {

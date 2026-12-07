@@ -59,7 +59,8 @@ public class SecurityConfig {
                         .requestMatchers("/error", "/actuator/health/**", "/actuator/info",
                                 "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/actuator/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/v1/transactions/*/reversals").hasRole("APPROVER")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/transactions/*/reversals",
+                                "/api/v1/transactions/*/approval", "/api/v1/transactions/*/rejection").hasRole("APPROVER")
                         .requestMatchers(HttpMethod.POST, "/api/v1/transactions/**").hasRole("OPERATOR")
                         .requestMatchers(HttpMethod.POST, "/api/v1/accounts").hasRole("OPERATOR")
                         .requestMatchers(HttpMethod.PATCH, "/api/v1/accounts/*/status").hasRole("ADMIN")

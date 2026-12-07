@@ -92,6 +92,26 @@ expect_status 200 "Alice balance"
 [ "$(field .consistent)" = true ] || fail "projection disagrees with ledger"
 ok "Alice balance 1000.00 and projection matches ledger"
 
+call operator POST /api/v1/accounts "{\"name\":\"Smoke Carol $RUN\"}"
+expect_status 201 "create account Carol"
+CAROL=$(field .id)
+call operator POST /api/v1/transactions/deposits "{\"accountId\":\"$CAROL\",\"amount\":\"20000.00\"}" "$(key)"
+expect_status 201 "deposit 20000.00 to Carol (deposits are never held)"
+call operator POST /api/v1/transactions/withdrawals "{\"accountId\":\"$CAROL\",\"amount\":\"15000.00\"}" "$(key)"
+expect_status 202 "withdrawal above the review threshold waits for approval"
+[ "$(field .status)" = PENDING_APPROVAL ] && [ "$(field '.entries | length')" = 0 ] || fail "expected PENDING_APPROVAL with no entries: $BODY_OUT"
+PENDING_ID=$(field .id)
+call operator POST "/api/v1/transactions/$PENDING_ID/approval" '{}' "$(key)"
+expect_status 403 "operator cannot approve"
+call admin POST "/api/v1/transactions/$PENDING_ID/approval" '{"note":"smoke"}' "$(key)"
+expect_status 200 "a different user (admin) approves"
+[ "$(field .status)" = POSTED ] && [ "$(field .decidedBy)" = admin ] && [ "$(field '.entries | length')" = 2 ] || fail "approval did not post: $BODY_OUT"
+call approver POST "/api/v1/transactions/$PENDING_ID/approval" '{}' "$(key)"
+expect_status 409 "second approval is refused"
+call viewer GET "/api/v1/accounts/$CAROL/balance"
+[ "$(field .projectedBalance)" = "5000.00" ] && [ "$(field .consistent)" = true ] || fail "Carol should have 5000.00: $BODY_OUT"
+ok "approved withdrawal posted once; Carol balance 5000.00"
+
 call admin PATCH "/api/v1/accounts/$BOB/status" '{"status":"FROZEN","reason":"smoke"}'
 expect_status 200 "admin freezes Bob"
 call operator POST /api/v1/transactions/deposits "{\"accountId\":\"$BOB\",\"amount\":\"1.00\"}" "$(key)"
