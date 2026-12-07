@@ -17,11 +17,14 @@ export function Overview() {
       <ErrorBanner error={overview.error ?? integrity.error} />
       {o && (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
             <Stat label="Customer accounts" value={o.customerAccounts} hint={`${o.simulationAccounts} simulation accounts`} />
             <Stat label="Posted value" value={money(o.postedValue)} hint="Deposits, withdrawals, transfers" />
             <Stat label="Posted" value={o.postedTransactions} hint={`${o.reversedTransactions} reversed`} />
             <Stat label="Rejected" value={o.rejectedTransactions} hint="Business rejections" />
+            <Link to="/transactions?status=PENDING_APPROVAL" className="rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400">
+              <Stat label="Awaiting approval" value={o.pendingApprovalTransactions} hint="Open the approval queue" />
+            </Link>
             <Stat
               label="Ledger integrity"
               value={i ? (i.healthy ? <span className="text-emerald-300">Healthy</span> : <span className="text-rose-300">Issues</span>) : '…'}

@@ -60,6 +60,17 @@ public class RiskEngine {
         return Optional.empty();
     }
 
+    /**
+     * True when a withdrawal or transfer that passed every other rule must wait for an approver.
+     * Deposits are never held: only money leaving a customer account is reviewed.
+     */
+    public boolean requiresManualReview(TransactionType type, BigDecimal amount) {
+        BigDecimal threshold = config.manualReviewThreshold();
+        return threshold != null
+                && (type == TransactionType.WITHDRAWAL || type == TransactionType.TRANSFER)
+                && amount.compareTo(threshold) > 0;
+    }
+
     public Optional<Rejection> checkFunds(BigDecimal available, BigDecimal amount) {
         if (available.compareTo(amount) < 0) {
             return Optional.of(new Rejection("INSUFFICIENT_FUNDS",

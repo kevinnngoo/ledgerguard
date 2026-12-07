@@ -21,4 +21,7 @@ public record TransactionRecord(
         String initiatedBy,
         String correlationId,
         Instant createdAt,
-        Instant postedAt) {}
+        Instant postedAt,
+        String decidedBy,
+        Instant decidedAt,
+        String decisionNote) {}

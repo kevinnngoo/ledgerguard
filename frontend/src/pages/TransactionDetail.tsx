@@ -11,6 +11,7 @@ export function TransactionDetail() {
   const { hasRole, me } = useAuth()
   const detail = useLoad(() => api.transaction(id), [id])
   const [reason, setReason] = useState('')
+  const [note, setNote] = useState('')
   const [key] = useState(newIdempotencyKey)
   const [error, setError] = useState<unknown>(null)
 
@@ -18,6 +19,18 @@ export function TransactionDetail() {
     setError(null)
     try {
       await api.reverse(key, id, reason)
+      detail.reload()
+    } catch (e) {
+      setError(e)
+    }
+  }
+
+  // Approving and rejecting are different operations, so each needs its own Idempotency-Key.
+  async function decide(decision: 'approve' | 'reject') {
+    setError(null)
+    try {
+      if (decision === 'approve') await api.approve(newIdempotencyKey(), id, note.trim())
+      else await api.rejectPending(newIdempotencyKey(), id, note.trim())
       detail.reload()
     } catch (e) {
       setError(e)
@@ -46,6 +59,7 @@ export function TransactionDetail() {
                 ['Initiated by', t.initiatedBy],
                 ['Created', dateTime(t.createdAt)],
                 ['Posted', dateTime(t.postedAt)],
+                ...(t.decidedBy ? [['Decided by', t.decidedBy], ['Decided', dateTime(t.decidedAt)], ['Decision note', t.decisionNote ?? '—']] : []),
                 ['Correlation ID', <span key="corr" className="font-mono text-xs">{t.correlationId ?? '—'}</span>],
               ].map(([label, value]) => (
                 <div key={String(label)} className="flex justify-between gap-4">
@@ -105,8 +119,33 @@ export function TransactionDetail() {
                 </tr>
               )}
             </Table>
-            {t.entries.length === 0 && <p className="text-sm text-slate-500">Rejected transactions have no ledger effect.</p>}
+            {t.entries.length === 0 && (
+              <p className="text-sm text-slate-500">
+                {t.status === 'PENDING_APPROVAL'
+                  ? 'Awaiting approval: nothing is posted until an approver approves it.'
+                  : 'Rejected transactions have no ledger effect.'}
+              </p>
+            )}
           </Card>
+          {hasRole('APPROVER') && t.status === 'PENDING_APPROVAL' && (
+            <Card title="Approval decision" className="lg:col-span-3">
+              {t.initiatedBy === me?.username ? (
+                <p className="text-sm text-slate-400">Separation of duties: you initiated this transaction, so another approver must decide it.</p>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <input className={`${inputClass} max-w-md`} placeholder="Note (required to reject, audited)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Decision note" maxLength={255} />
+                  <Button onClick={() => decide('approve')}>Approve and post</Button>
+                  <Button variant="danger" disabled={!note.trim()} onClick={() => decide('reject')}>
+                    Reject
+                  </Button>
+                </div>
+              )}
+              <p className="mt-2 text-xs text-slate-500">Approval runs the account, limit and funds checks again. If one fails now, the transaction is rejected with that reason.</p>
+              <div className="mt-3">
+                <ErrorBanner error={error} />
+              </div>
+            </Card>
+          )}
           {hasRole('APPROVER') && t.status === 'POSTED' && t.type !== 'REVERSAL' && (
             <Card title="Reverse transaction" className="lg:col-span-3">
               {t.initiatedBy === me?.username ? (

@@ -21,6 +21,7 @@ public class TransactionRepository {
 
     static final RowMapper<TransactionRecord> MAPPER = (rs, n) -> {
         OffsetDateTime posted = rs.getObject("posted_at", OffsetDateTime.class);
+        OffsetDateTime decided = rs.getObject("decided_at", OffsetDateTime.class);
         return new TransactionRecord(
                 rs.getObject("id", UUID.class),
                 rs.getString("reference"),
@@ -37,7 +38,10 @@ public class TransactionRepository {
                 rs.getString("initiated_by"),
                 rs.getString("correlation_id"),
                 rs.getObject("created_at", OffsetDateTime.class).toInstant(),
-                posted == null ? null : posted.toInstant());
+                posted == null ? null : posted.toInstant(),
+                rs.getString("decided_by"),
+                decided == null ? null : decided.toInstant(),
+                rs.getString("decision_note"));
     };
 
     private final JdbcClient jdbc;
@@ -60,7 +64,7 @@ public class TransactionRepository {
                                                   reverses_transaction_id, initiated_by, correlation_id, posted_at)
                         VALUES (:id, :reference, :type, :status, :amount, :currency, :source, :destination, :description,
                                 :rejectionCode, :rejectionReason, :reverses, :initiatedBy, :correlation,
-                                CASE WHEN :status = 'REJECTED' THEN NULL ELSE now() END)
+                                CASE WHEN :status IN ('POSTED', 'REVERSED') THEN now() END)
                         """)
                 .param("id", id)
                 .param("reference", "TX-" + sequence)
@@ -98,6 +102,34 @@ public class TransactionRepository {
         jdbc.sql("UPDATE transactions SET status = 'REVERSED' WHERE id = :id AND status = 'POSTED'")
                 .param("id", id)
                 .update();
+    }
+
+    /**
+     * Approves a PENDING_APPROVAL transaction: it becomes POSTED now. The caller posts the journal
+     * entries in the same database transaction. Returns false if it was no longer pending.
+     */
+    public boolean markApproved(UUID id, String approver, String note) {
+        return jdbc.sql("""
+                        UPDATE transactions
+                           SET status = 'POSTED', posted_at = now(),
+                               decided_by = :approver, decided_at = now(), decision_note = :note
+                         WHERE id = :id AND status = 'PENDING_APPROVAL'
+                        """)
+                .param("id", id).param("approver", approver).param("note", note)
+                .update() == 1;
+    }
+
+    /** Rejects a PENDING_APPROVAL transaction. Returns false if it was no longer pending. */
+    public boolean markDecidedRejected(UUID id, String decider, String code, String reason, String note) {
+        return jdbc.sql("""
+                        UPDATE transactions
+                           SET status = 'REJECTED', rejection_code = :code, rejection_reason = :reason,
+                               decided_by = :decider, decided_at = now(), decision_note = :note
+                         WHERE id = :id AND status = 'PENDING_APPROVAL'
+                        """)
+                .param("id", id).param("decider", decider).param("code", code).param("reason", reason)
+                .param("note", note)
+                .update() == 1;
     }
 
     /** Posted outgoing value from an account over the last 24 hours (withdrawals and outgoing transfers). */

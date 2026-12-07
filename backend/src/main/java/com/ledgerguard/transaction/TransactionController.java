@@ -1,6 +1,7 @@
 package com.ledgerguard.transaction;
 
 import com.ledgerguard.common.PageResponse;
+import com.ledgerguard.transaction.TransactionDtos.DecisionRequest;
 import com.ledgerguard.transaction.TransactionDtos.DepositRequest;
 import com.ledgerguard.transaction.TransactionDtos.OperationResult;
 import com.ledgerguard.transaction.TransactionDtos.ReversalRequest;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.RestController;
  * Financial mutations require an {@code Idempotency-Key} header. Responses:
  * <ul>
  *   <li>201: posted.</li>
+ *   <li>202: valid, but above the manual-review threshold: PENDING_APPROVAL, nothing posted yet.</li>
  *   <li>422: business rejection (recorded as a REJECTED transaction, e.g. INSUFFICIENT_FUNDS).</li>
  *   <li>Retrying with the same key and payload returns the ORIGINAL status and body with
  *       {@code Idempotent-Replayed: true}.</li>
@@ -83,8 +85,27 @@ public class TransactionController {
         return respond(service.reverse(id, request, key, principal.getName()));
     }
 
+    @PostMapping("/{id}/approval")
+    @Operation(summary = "Approve a PENDING_APPROVAL transaction and post it now (APPROVER; not the initiator). "
+            + "200 when posted, 422 when a rule fails at approval time (the transaction becomes REJECTED)")
+    public ResponseEntity<TransactionResponse> approve(
+            @PathVariable UUID id,
+            @RequestHeader(IDEMPOTENCY_HEADER) String key,
+            @Valid @RequestBody DecisionRequest request, Principal principal) {
+        return respond(service.approve(id, request, key, principal.getName()));
+    }
+
+    @PostMapping("/{id}/rejection")
+    @Operation(summary = "Reject a PENDING_APPROVAL transaction; a note is required (APPROVER; not the initiator)")
+    public ResponseEntity<TransactionResponse> rejectPending(
+            @PathVariable UUID id,
+            @RequestHeader(IDEMPOTENCY_HEADER) String key,
+            @Valid @RequestBody DecisionRequest request, Principal principal) {
+        return respond(service.rejectPending(id, request, key, principal.getName()));
+    }
+
     @GetMapping
-    @Operation(summary = "Search transactions (newest first)")
+    @Operation(summary = "Search transactions (newest first). status=PENDING_APPROVAL lists the approval queue")
     public PageResponse<TransactionRecord> list(
             @RequestParam(required = false) TransactionStatus status,
             @RequestParam(required = false) TransactionType type,

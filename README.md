@@ -22,6 +22,7 @@ LedgerGuard shows how a financial system prevents each of these failures, using 
 - **Concurrency-safe posting.** `SELECT … FOR UPDATE` on balance rows, taken in `account_id` order to avoid deadlocks, with automatic retry of transient failures.
 - **Persistent idempotency.** Keys are claimed with a unique constraint in the *same* transaction as the money movement. In tests, 100 concurrent duplicates produce one transfer.
 - **Atomic operations.** The transaction header, journal entries, balance projections, audit record, outbox event and idempotency result all commit together or not at all.
+- **Manual-approval queue.** Withdrawals and transfers above a configurable threshold (default $10,000.00) that pass every other rule wait as `PENDING_APPROVAL` with no journal entries. An approver who did not initiate them approves (it posts then, after the funds and limit checks run again under the locks) or rejects with a note. Concurrent decisions resolve to exactly one; the database refuses self-approval and illegal transitions too.
 - **Reversals, never edits.** Posted entries are append-only (enforced by a trigger). Corrections are compensating journal transactions, at most one per original, with separation of duties.
 - **Integrity verification.** One endpoint recomputes every balance from the ledger and checks every invariant inside one consistent snapshot. Projections can be rebuilt from the ledger.
 - **Transactional outbox.** Events commit with the ledger change and are published with retry and backoff (at-least-once, consumer de-duplication).
@@ -100,6 +101,7 @@ See [docs/api-examples.md](docs/api-examples.md) for curl examples of every endp
 | PATCH | `/api/v1/accounts/{id}/status` | ADMIN |
 | POST | `/api/v1/transactions/deposits`, `/withdrawals`, `/transfers` (Idempotency-Key) | OPERATOR |
 | POST | `/api/v1/transactions/{id}/reversals` (Idempotency-Key) | APPROVER |
+| POST | `/api/v1/transactions/{id}/approval`, `/{id}/rejection` (Idempotency-Key; rejection needs a note) | APPROVER, not the initiator |
 | GET | `/api/v1/transactions`, `/api/v1/transactions/{id}` | VIEWER |
 | GET | `/api/v1/ledger/entries`, `/api/v1/ledger/integrity` | VIEWER |
 | POST | `/api/v1/ledger/projections/rebuild` | ADMIN |
@@ -110,7 +112,7 @@ See [docs/api-examples.md](docs/api-examples.md) for curl examples of every endp
 | PATCH | `/api/v1/reconciliation/exceptions/{id}` (closing requires a note) | OPERATOR |
 | POST | `/api/v1/simulations/*` (only when enabled) | OPERATOR |
 
-**Response semantics.** `201` means posted. `422` means a business rejection, which is recorded with a reason. A retry with the same key returns the original response with `Idempotent-Replayed: true`. Reusing a key with a different payload returns `422 IDEMPOTENCY_KEY_REUSED`.
+**Response semantics.** `201` means posted. `202` means the request is valid but above the review threshold, so it is `PENDING_APPROVAL` and nothing has been posted. `422` means a business rejection, which is recorded with a reason. A retry with the same key returns the original response with `Idempotent-Replayed: true`. Reusing a key with a different payload returns `422 IDEMPOTENCY_KEY_REUSED`.
 
 ## Testing
 
@@ -120,7 +122,7 @@ cd frontend && npm run lint && npm run typecheck && npm test && npm run build
 PGHOST=localhost PGUSER=postgres PGPASSWORD=... ./scripts/verify-db-concurrency.sh   # SQL-level proof (disposable DB)
 
 # Against a running stack (docker compose up)
-LEDGERGUARD_DEMO_PASSWORD=... ./scripts/smoke-test.sh http://localhost:3000         # 34 API checks through nginx
+LEDGERGUARD_DEMO_PASSWORD=... ./scripts/smoke-test.sh http://localhost:3000         # 41 API checks through nginx
 cd e2e && npm ci && npx playwright install chromium && LEDGERGUARD_DEMO_PASSWORD=... npx playwright test
 docker run --rm --network host -v "$PWD/load-tests:/scripts" -e LEDGERGUARD_DEMO_PASSWORD=... grafana/k6 run /scripts/ledgerguard.js
 ```
@@ -131,6 +133,7 @@ docker run --rm --network host -v "$PWD/load-tests:/scripts" -e LEDGERGUARD_DEMO
 | `IdempotencyIntegrationTest` | 100 concurrent duplicates produce 1 transfer; replay over HTTP; key reuse rejected; per-client scope; rejections replayed |
 | `RollbackIntegrationTest` | Failure after the first entry leaves no trace; the same key can be retried |
 | `DatabaseConstraintIntegrationTest` | Unbalanced journal rejected at COMMIT; entries and audit append-only; negative balances and illegal status changes blocked |
+| `ApprovalIntegrationTest` | Threshold boundary; approve posts at approval time; reject needs a note; self-approval refused; 10 concurrent approve/reject attempts decide once; funds re-checked at approval; replayed approval; DB refuses self-approval and illegal transitions; HTTP roles |
 | `ReversalIntegrationTest` | Compensating entries; reversal at most once (also under 10-way concurrency); separation of duties |
 | `SecurityIntegrationTest` | 401/403 per role, Problem Details, correlation IDs, validation errors |
 | `OutboxIntegrationTest` | Broker outage does not affect posting; events recover; duplicates ignored; a backlog larger than one batch drains in one run |
@@ -139,16 +142,16 @@ docker run --rm --network host -v "$PWD/load-tests:/scripts" -e LEDGERGUARD_DEMO
 | `SimulationIntegrationTest` | Simulation Lab scenarios end-to-end over HTTP |
 | `ReconciliationIntegrationTest` + matcher/parser unit tests | Every planted discrepancy found, ledger untouched, workflow rules, DB trigger, RBAC |
 | `CachingAuthenticationProviderTest` | Credential cache: TTL, bounds, wrong passwords always re-checked |
-| Playwright (`e2e/`) | 6 browser journeys on the real stack: sign-in, transfers, journal, integrity, every simulation, reconciliation, reversal, audit, role-based navigation |
-| `scripts/smoke-test.sh` | 34 API checks through nginx on the real stack |
+| Playwright (`e2e/`) | 8 browser journeys on the real stack: sign-in, transfers, journal, integrity, every simulation, reconciliation, reversal, manual approval, audit, role-based navigation, Grafana |
+| `scripts/smoke-test.sh` | 41 API checks through nginx on the real stack |
 | k6 (`load-tests/`) | Mixed load, hot-account contention and duplicate storms; fails on any technical error or invariant violation |
 
 ### Verification status
 
 | Check | Where | Status |
 | --- | --- | --- |
-| Java: unit + Testcontainers integration tests | CI `backend` job | **Passing** (116 tests, 0 failures, 0 skipped) |
-| Full stack: smoke test (34 checks) + Playwright journeys | CI `e2e` job (`docker compose up`) | **Passing** |
+| Java: unit + Testcontainers integration tests | CI `backend` job | **Passing** (132 tests, 0 failures, 0 skipped) |
+| Full stack: smoke test (41 checks) + Playwright journeys | CI `e2e` job (`docker compose up`) | **Passing** |
 | Prometheus scraping + Grafana dashboard (every panel query evaluates) | CI `e2e` job (`--profile observability`) | **Passing** |
 | k6 load test with invariant checks | CI `load` job (manual dispatch) | **Passing** ([run 46754088508](https://github.com/kevinnngoo/ledgerguard/actions/runs/46754088508)) |
 | SQL-level locking and idempotency proof | CI `database` job | **Passing** |

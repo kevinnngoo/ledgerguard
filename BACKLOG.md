@@ -23,7 +23,9 @@ Ordered by value. Items are scoped so each can be one Claude Code or hands-on se
 - [ ] Clearing-account hotspot: shard clearing accounts or batch-post clearing legs; measure the before/after with k6.
 - [ ] Idempotency record retention (e.g. purge completed records older than 30 days in batches).
 - [ ] Persistent consumer de-dup table (`processed_events`) and an example downstream projection.
-- [ ] Manual-approval queue for transactions above a threshold (risk rule result MANUAL_REVIEW, separate APPROVER decision).
+- [x] Manual-approval queue for transactions above a threshold (PENDING_APPROVAL, separate APPROVER decision; done Dec 7, 2026).
+- [ ] Funds hold for pending approvals (available vs ledger balance), so an approved transaction cannot fail for funds.
+- [ ] Approval expiry: auto-reject pending transactions older than N days in a scheduled job.
 - [ ] Rate limiting on mutation endpoints; dependency vulnerability scanning in CI (OWASP or `npm audit`).
 - [ ] Code formatting check (Spotless / Prettier) in CI.
 - [x] Playwright E2E journeys (`e2e/`), run in CI against the compose stack.

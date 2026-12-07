@@ -100,6 +100,15 @@ Paths are relative to `backend/src/main/java/com/ledgerguard/` unless noted.
 - **Interview questions:** Why never UPDATE a posted entry? What if the funds were already moved out before the reversal?
 - **Exercise:** design partial reversals. Which constraint stops working, and what would replace it?
 
+### 10b. Maker-checker approval (advanced)
+
+- **Where:** `TransactionService.approve` / `rejectPending`, `RiskEngine.requiresManualReview`, `V6__manual_approval.sql`.
+- **How:** a large withdrawal or transfer is stored as `PENDING_APPROVAL` with no entries. A second person decides it. The decision locks the transaction row first, so ten concurrent decisions queue and only the first finds it still pending. Approval re-runs the funds and limit checks under the balance locks, because nothing was reserved while it waited.
+- **Defence in depth:** the database refuses `decided_by = initiated_by`, illegal status transitions, and edits to decision fields outside a decision, even from raw SQL.
+- **Tests:** `ApprovalIntegrationTest`.
+- **Interview questions:** Why lock the transaction row before the balance rows? Why re-check funds at approval instead of reserving them? Why is the approval's idempotency record not linked to the transaction?
+- **Exercise:** add a funds hold. Where does "available balance" live, and which invariant changes?
+
 ## 11. Testing with Testcontainers and coordinated concurrency (intermediate)
 
 - **Where:** `src/test/java/com/ledgerguard/support/IntegrationTestBase.java` (one shared `postgres:16-alpine` container), `support/Concurrently.java` (start all threads, release them through one latch).

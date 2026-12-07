@@ -151,6 +151,43 @@ test('approver: reverses a transfer it did not initiate', async ({ page }) => {
   await page.screenshot({ path: `${SHOTS}/07-reversal.png`, fullPage: true })
 })
 
+test('manual approval: a large withdrawal waits, then a different user approves and posts it', async ({ page }) => {
+  const carol = `E2E Carol ${run}`
+  await login(page, 'operator')
+  await nav(page, 'Accounts', 'Accounts')
+  await page.getByLabel('Account name').fill(carol)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByText(carol)).toBeVisible()
+
+  await nav(page, 'Transactions', 'Transactions')
+  const form = card(page, /Submit a simulated transaction/)
+  await form.getByLabel('Type').selectOption('deposit')
+  await selectByText(form.getByLabel('To account'), carol)
+  await form.getByLabel('Amount (USD)').fill('20000.00')
+  await form.getByRole('button', { name: 'Submit' }).click()
+  await expect(form.getByText('POSTED')).toBeVisible()
+
+  await form.getByLabel('Type').selectOption('withdrawal')
+  await selectByText(form.getByLabel('From account'), carol)
+  await form.getByLabel('Amount (USD)').fill('15000.00')
+  await form.getByRole('button', { name: 'Submit' }).click()
+  await expect(form.getByText('PENDING_APPROVAL')).toBeVisible()
+  const reference = (await form.getByRole('link', { name: /^TX-/ }).textContent())!.trim()
+
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await login(page, 'approver')
+  await page.getByRole('link', { name: /Awaiting approval/ }).click()
+  await expect(page.getByLabel('Status')).toHaveValue('PENDING_APPROVAL')
+  await page.getByRole('link', { name: reference, exact: true }).click()
+  await expect(page.getByText('Awaiting approval: nothing is posted')).toBeVisible()
+  await page.getByLabel('Decision note').fill('E2E: confirmed with the customer')
+  await page.screenshot({ path: `${SHOTS}/11-approval.png`, fullPage: true })
+  await page.getByRole('button', { name: 'Approve and post' }).click()
+  await expect(page.getByText('POSTED', { exact: true })).toBeVisible()
+  await expect(page.getByText('Balanced')).toBeVisible()
+  await expect(page.getByText('E2E: confirmed with the customer')).toBeVisible()
+})
+
 test('auditor: reads the audit trail; viewer cannot see the Simulation Lab', async ({ page }) => {
   await login(page, 'auditor')
   await nav(page, 'Audit trail', 'Audit trail')
